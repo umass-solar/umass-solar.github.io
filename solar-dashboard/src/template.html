@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Interactive Solar Incentive Policy Planner for utility, state, and federal analysts to evaluate fixed-budget solar schedules, windfall spending, ratepayer bill impacts, and carbon and equity outcomes across 10,497 U.S. ZIP codes." />
+  <title>Solar Incentive Policy Planner · Ratepayer Affordability, Siting &amp; Equity</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* __STANDALONE_FALLBACK_VARS__ */
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 0;
+    }
+    input[type="range"] {
+      accent-color: #2563eb;
+      cursor: pointer;
+    }
+    select {
+      background-color: var(--card);
+      color: var(--foreground);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[var(--background)] text-[var(--foreground)] antialiased">
+  <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-3.5">
+
+    <!-- =================================================================== -->
+    <!-- HEADER & NON-PARTISAN ANALYST CONTEXT                               -->
+    <!-- =================================================================== -->
+    <header class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div class="min-w-0 max-w-3xl">
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight">Solar Incentive Policy Planner</h1>
+          <span class="px-2 py-0.5 rounded-md text-xs font-medium bg-[var(--secondary)] text-[var(--muted-foreground)] border border-[var(--border)]">
+            Post-2025 Planning · 10,497 U.S. ZIP Codes
+          </span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">
+          Decision-support workspace for <strong>utility, state, and federal analysts</strong> to test fixed-budget solar schedules, windfall spending, non-solar bill impacts, and carbon &amp; equity outcomes (2027–2031).
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0 flex-wrap">
+        <span class="text-xs text-[var(--muted-foreground)] hidden 2xl:inline mr-1">UMass Amherst SOLAR Lab · SunSight Data</span>
+        <button id="btn-toggle-guide" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] transition-colors">
+          ? Quick Guide &amp; Glossary
+        </button>
+        <button id="btn-theme-toggle" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] transition-colors" title="Switch light/dark appearance">
+          Theme
+        </button>
+        <button id="btn-reset-all" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
+          Reset
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible 30-Second Quick Guide & Plain-English Glossary -->
+    <section id="quick-guide-drawer" class="hidden p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] shadow-sm">
+      <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--border)]">
+        <h2 class="text-sm font-semibold">How to Use This Planner (Zero-Training Overview)</h2>
+        <button id="btn-close-guide" type="button" class="text-xs font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] px-2 py-0.5 rounded">Close ×</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs leading-relaxed">
+        <div class="space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">1. Explore Alternatives in 3 Steps</div>
+          <p class="text-[var(--muted-foreground)]">
+            <strong>Step 1:</strong> Pick a <em>Quick-Start Scenario</em> below or choose All 50 States or a single State (e.g., MA, IL, WV) under <strong>Jurisdiction</strong>.<br />
+            <strong>Step 2:</strong> Choose your <strong>Goal</strong>, <strong>Delivery Instrument</strong> (upfront rebate, zero-down loan, per-kWh tariff, or tax credit), <strong>Simple Tiers (3 or 5)</strong>, and <strong>Fixed Budget</strong>.<br />
+            <strong>Step 3:</strong> Check <em>Tab 3</em> to verify budget safety across all 5 household behavior models, then export schedules in <em>Tab 4</em>.
+          </p>
+        </div>
+        <div class="space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">2. Plain-English Analyst Metrics</div>
+          <p class="text-[var(--muted-foreground)]">
+            <strong>Program-Caused Installs:</strong> Net new solar homes beyond those that would install at $0 subsidy.<br />
+            <strong>Windfall Share:</strong> Share of program dollars paid to households who would have installed anyway.<br />
+            <strong>Cost per Added System:</strong> Total program spend divided by <em>caused</em> installations (what 1 added solar home truly costs).<br />
+            <strong>Non-Solar Bill Impact:</strong> State/utility program cost recovered across non-solar households over 60 months ($/mo).
+          </p>
+        </div>
+        <div class="space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">3. Data &amp; Non-Partisan Scope</div>
+          <p class="text-[var(--muted-foreground)]">
+            Integrates Project Sunroof (63.3M viable rooftops), Census ACS income/demographics, EPA eGRID non-baseload carbon rates, EIA utility tariffs, and DSIRE state incentives across 10,497 ZIP codes (~76% of U.S. households). Takes each jurisdiction's budget and priorities as given without policy advocacy.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- ONE-CLICK ANALYST SCENARIO PRESETS                                  -->
+    <!-- =================================================================== -->
+    <section class="flex items-center gap-1.5 flex-wrap text-xs">
+      <span class="font-semibold text-[var(--muted-foreground)] mr-1">Quick-Start Scenarios:</span>
+      <button type="button" data-preset="national_compact" class="preset-pill px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium transition-colors">
+        National Fed–State Cost-Share
+      </button>
+      <button type="button" data-preset="ma_standalone" class="preset-pill px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium transition-colors">
+        Massachusetts Ratepayer Redesign (MA)
+      </button>
+      <button type="button" data-preset="il_standalone" class="preset-pill px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium transition-colors">
+        Illinois Fixed-Budget Grid (IL)
+      </button>
+      <button type="button" data-preset="wv_coal_lmi" class="preset-pill px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium transition-colors">
+        High-Carbon &amp; LMI Access (WV)
+      </button>
+      <button type="button" data-preset="robust_stress" class="preset-pill px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium transition-colors">
+        Uncertain Behavior Hedge (All-Model Robust)
+      </button>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- UNIFIED POLICY DESIGN SPACE CONTROL DECK                            -->
+    <!-- =================================================================== -->
+    <section class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] shadow-sm space-y-3">
+      <!-- Row 1: 4 Core Policy Decisions -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <!-- 1. Jurisdiction / Scope -->
+        <div>
+          <label for="ctrl-state-filter" class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">1. Jurisdiction / Scope</label>
+          <select id="ctrl-state-filter" class="w-full text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+        </div>
+
+        <!-- 2. Policy Strategy -->
+        <div>
+          <label for="ctrl-plan" class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">2. Program Strategy (Goal)</label>
+          <select id="ctrl-plan" class="w-full text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <optgroup label="Targeted Schedules (Within Fixed Budget)">
+              <option value="balanced_compact" selected>Balanced: Affordability, Carbon &amp; Equity (Recommended)</option>
+              <option value="behavior_robust">Behavior-Robust: Hedged Across All 5 Models</option>
+              <option value="carbon_max">Carbon-Efficient Siting (Max CO2 Avoided/$)</option>
+              <option value="equity_first">Equitable Access (Low-Income &amp; Underserved)</option>
+              <option value="energy_max">Clean Power Max (Max Solar kWh/$)</option>
+              <option value="custom">Custom Priority Mix (Adjust Weights in Tab 2)</option>
+            </optgroup>
+            <optgroup label="Untargeted Flat Benchmarks">
+              <option value="equal_budget_flat">Untargeted Flat Subsidy (Same Fixed Budget)</option>
+              <option value="status_quo_0">Post-2025 Status Quo ($0 New Federal)</option>
+              <option value="paper3_flat_23">Moderate Flat Subsidy ($4,000 / ~23%)</option>
+              <option value="legacy_30">Pre-2026 Legacy 30% Credit ($5,250)</option>
+            </optgroup>
+          </select>
+        </div>
+
+        <!-- 3. Delivery Instrument -->
+        <div>
+          <label for="ctrl-vehicle" class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">3. Incentive Delivery Instrument</label>
+          <select id="ctrl-vehicle" class="w-full text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="pos_rebate" selected>Upfront Rebate at Purchase (Recommended)</option>
+            <option value="pos_lmi_finance">Upfront Rebate + Zero-Down Low-Income Loan</option>
+            <option value="perf_tariff">Per-kWh Production Tariff / Bill Credit (e.g., SMART)</option>
+            <option value="tax_credit">Non-Refundable Tax Credit (Pre-2026 Sec. 25D)</option>
+          </select>
+        </div>
+
+        <!-- 4. 5-Year Program Budget -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label id="lbl-budget-title" for="ctrl-budget" class="text-xs font-semibold text-[var(--muted-foreground)]">4. 5-Yr Program Budget</label>
+            <span id="ctrl-budget-val" class="text-xs font-mono font-bold text-blue-600 dark:text-blue-400">$15.2B ($3.0B/yr)</span>
+          </div>
+          <input id="ctrl-budget" type="range" min="3.0" max="35.0" step="0.2" value="15.2" class="w-full h-2 rounded-lg" />
+          <div id="budget-scale-ticks" class="flex justify-between text-xs text-[var(--muted-foreground)] mt-0.5">
+            <span>$3B</span>
+            <span>$15.2B Ref</span>
+            <span>$35B</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 2: Governance, Tier Simplicity, Behavioral Assumption & Baseline Comparison -->
+      <div class="pt-2.5 border-t border-[var(--border)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+        <div class="lg:col-span-3">
+          <label for="ctrl-coord-mode" class="block text-xs text-[var(--muted-foreground)] mb-0.5">Funding &amp; Governance</label>
+          <select id="ctrl-coord-mode" class="w-full text-xs font-medium rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5">
+            <option value="compact_fmap" selected>Fed–State Cost-Share (Need-Based Match)</option>
+            <option value="standalone_state">Standalone State / Utility ($0 Federal)</option>
+            <option value="equal_match">Uniform Fed–State Split</option>
+            <option value="uncoordinated_dsire">Federal Only + Existing State</option>
+          </select>
+        </div>
+
+        <div class="lg:col-span-2">
+          <label for="ctrl-tier-count" class="block text-xs text-[var(--muted-foreground)] mb-0.5">Schedule Tiers</label>
+          <select id="ctrl-tier-count" class="w-full text-xs font-medium rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5">
+            <option value="3">3 Simple Tiers</option>
+            <option value="5" selected>5 Simple Tiers (Rec.)</option>
+            <option value="1">1 Flat Rate (Untargeted)</option>
+            <option value="0">9 Fine-Grained Bands</option>
+          </select>
+        </div>
+
+        <div class="lg:col-span-3">
+          <label for="ctrl-behavior" class="block text-xs text-[var(--muted-foreground)] mb-0.5">Household Behavior Model</label>
+          <select id="ctrl-behavior" class="w-full text-xs font-medium rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5">
+            <option value="B2" selected>Cash, Credit &amp; Tax Limits (Real-World)</option>
+            <option value="B1">Payback Period Rule (Standard Baseline)</option>
+            <option value="B3">Neighbor &amp; Peer Visibility (Diffusion)</option>
+            <option value="B4">Upfront Cost Caution (High Hurdle)</option>
+            <option value="B5">Local Market Norms &amp; Fast ROI (&lt;6.5 yr)</option>
+          </select>
+        </div>
+
+        <div class="lg:col-span-2">
+          <label for="ctrl-baseline" class="block text-xs text-[var(--muted-foreground)] mb-0.5">Compare Against</label>
+          <select id="ctrl-baseline" class="w-full text-xs font-medium rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5">
+            <option value="equal_budget_flat" selected>Equal-Budget Flat Subsidy</option>
+            <option value="status_quo_0">Post-2025 Status Quo ($0 Fed)</option>
+            <option value="legacy_30">Pre-2026 Legacy 30% Credit</option>
+          </select>
+        </div>
+
+        <div class="lg:col-span-2 flex items-center pt-1 lg:pt-4">
+          <label for="ctrl-annual-reprice" class="inline-flex items-center gap-2 cursor-pointer text-xs font-medium select-none" title="Adjusts tier amounts after Year 1 based on observed uptake so total 5-year spending stays within the fixed budget across behavioral models.">
+            <input id="ctrl-annual-reprice" type="checkbox" checked class="rounded border-[var(--border)] text-blue-600 focus:ring-blue-500 h-3.5 w-3.5" />
+            <span>Annual Re-Pricing</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- PLAIN-ENGLISH EXECUTIVE DECISION SUMMARY                            -->
+    <!-- =================================================================== -->
+    <div id="executive-takeaway" class="px-4 py-2.5 rounded-lg bg-blue-500/10 border border-blue-500/25 text-xs leading-relaxed"></div>
+
+    <!-- =================================================================== -->
+    <!-- 5 ANALYST KPI SCORECARDS (SLOAN AFFORDABILITY, SITING & EQUITY)     -->
+    <!-- =================================================================== -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <!-- KPI 1: Cost per Caused System & Windfall Share -->
+      <div class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+        <div class="text-xs font-medium text-[var(--muted-foreground)]">Cost per Caused System</div>
+        <div id="kpi-cost-val" class="text-xl font-bold mt-1 tracking-tight">—</div>
+        <div id="kpi-cost-sub" class="text-xs text-[var(--muted-foreground)] mt-0.5">—</div>
+        <div id="kpi-cost-delta" class="text-xs font-medium mt-1">—</div>
+      </div>
+
+      <!-- KPI 2: Non-Solar Ratepayer Bill Impact -->
+      <div class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+        <div class="text-xs font-medium text-[var(--muted-foreground)]">Non-Solar Ratepayer Bill</div>
+        <div id="kpi-bill-val" class="text-xl font-bold mt-1 tracking-tight">—</div>
+        <div id="kpi-bill-sub" class="text-xs text-[var(--muted-foreground)] mt-0.5">—</div>
+        <div id="kpi-bill-delta" class="text-xs font-medium mt-1">—</div>
+      </div>
+
+      <!-- KPI 3: 5-Yr Installations (Total & Program-Caused) -->
+      <div class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+        <div class="text-xs font-medium text-[var(--muted-foreground)]">Installations Caused (5-Yr)</div>
+        <div id="kpi-energy-val" class="text-xl font-bold mt-1 tracking-tight">—</div>
+        <div id="kpi-energy-sub" class="text-xs text-[var(--muted-foreground)] mt-0.5">—</div>
+        <div id="kpi-energy-delta" class="text-xs font-medium mt-1">—</div>
+      </div>
+
+      <!-- KPI 4: 25-Yr Carbon Avoided -->
+      <div class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+        <div class="text-xs font-medium text-[var(--muted-foreground)]">Carbon Avoided (25-Yr)</div>
+        <div id="kpi-co2-val" class="text-xl font-bold mt-1 tracking-tight">—</div>
+        <div id="kpi-co2-sub" class="text-xs text-[var(--muted-foreground)] mt-0.5">—</div>
+        <div id="kpi-co2-delta" class="text-xs font-medium mt-1">—</div>
+      </div>
+
+      <!-- KPI 5: Lower-Income Share & Equity Parity -->
+      <div class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+        <div class="text-xs font-medium text-[var(--muted-foreground)]">Lower-Income (&lt;$75k) Share</div>
+        <div id="kpi-inceq-val" class="text-xl font-bold mt-1 tracking-tight">—</div>
+        <div id="kpi-inceq-sub" class="text-xs text-[var(--muted-foreground)] mt-0.5">—</div>
+        <div id="kpi-inceq-delta" class="text-xs font-medium mt-1">—</div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- WORKSPACE NAVIGATION TABS                                           -->
+    <!-- =================================================================== -->
+    <nav class="flex items-center justify-between flex-wrap gap-2 p-1 rounded-lg bg-[var(--secondary)] border border-[var(--border)]">
+      <div class="flex items-center gap-1 overflow-x-auto whitespace-nowrap max-w-full">
+        <button id="tab-btn-map" type="button">1. Map, Tiers &amp; Local Receipt</button>
+        <button id="tab-btn-objectives" type="button">2. Priorities, Who Gets Paid &amp; Trade-Offs</button>
+        <button id="tab-btn-behavior" type="button">3. Behavioral Uncertainty &amp; Robustness</button>
+        <button id="tab-btn-states" type="button">4. State &amp; Utility Ledger &amp; Export</button>
+      </div>
+      <div class="px-2 text-xs text-[var(--muted-foreground)] hidden md:block">
+        Click any ZIP dot or state row to inspect local impacts
+      </div>
+    </nav>
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: MAP, TIER SCHEDULE & LOCAL HOUSEHOLD RECEIPT                 -->
+    <!-- =================================================================== -->
+    <section id="tab-pane-map" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Map & Administrable Schedule Panel (8 cols) -->
+      <div class="lg:col-span-8 p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] flex flex-col">
+        <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 id="map-panel-heading" class="text-sm font-semibold">ZIP-Code Incentive Schedule &amp; Impact Map</h2>
+            <button id="btn-reset-state" type="button" class="hidden px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700"></button>
+          </div>
+          <div class="flex items-center gap-2">
+            <label for="ctrl-map-layer" class="text-xs text-[var(--muted-foreground)]">Map Layer:</label>
+            <select id="ctrl-map-layer" class="text-xs font-medium rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 py-1">
+              <option value="total_incentive" selected>Total Rebate / Incentive ($)</option>
+              <option value="state_match">State / Utility Share ($)</option>
+              <option value="added_adoption">Program-Caused New Solar (% Roofs)</option>
+              <option value="windfall_share">Windfall Share (% Would Install Anyway)</option>
+              <option value="co2_intensity">Grid Carbon Avoided (tCO2/yr)</option>
+              <option value="median_income">ZIP Median Income ($k)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="relative w-full h-[425px] rounded-lg bg-[var(--secondary)]/30 border border-[var(--border)] overflow-hidden">
+          <canvas id="zip-map-canvas" class="w-full h-full block"></canvas>
+          <div id="zip-map-tooltip" class="hidden pointer-events-none absolute z-20 w-[245px] p-2.5 rounded-lg bg-[var(--card)]/95 backdrop-blur border border-[var(--border)] shadow-lg"></div>
+        </div>
+
+        <!-- Legend & Active Statutory Tier Schedule -->
+        <div class="mt-3 space-y-2.5">
+          <div>
+            <div id="map-legend-bar" class="h-2 rounded-full w-full border border-[var(--border)]"></div>
+            <div id="map-legend-labels" class="flex justify-between text-xs text-[var(--muted-foreground)] mt-1 font-mono"></div>
+          </div>
+          <div id="tier-schedule-pills" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2"></div>
+        </div>
+      </div>
+
+      <!-- Local Community & Household Policy Receipt (4 cols) -->
+      <div class="lg:col-span-4 p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border)]">
+            <div>
+              <div class="text-xs text-[var(--muted-foreground)] font-medium">Local Community &amp; Customer Receipt</div>
+              <h3 id="zip-receipt-title" class="text-sm font-bold mt-0.5">ZIP 25301 · West Virginia</h3>
+            </div>
+            <div class="flex items-center gap-1">
+              <input id="zip-search-input" type="text" maxlength="5" placeholder="ZIP..." aria-label="Search 5-digit ZIP code" class="w-[74px] text-xs font-mono rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1" />
+              <button id="btn-zip-search" type="button" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700">Go</button>
+            </div>
+          </div>
+
+          <!-- Sample Communities Across Focal States -->
+          <div class="mt-2.5 flex items-center gap-1.5 flex-wrap">
+            <span class="text-xs text-[var(--muted-foreground)]">Sample ZIPs:</span>
+            <button type="button" data-sample-zip="01104" class="px-2 py-0.5 rounded text-xs bg-[var(--secondary)] hover:bg-blue-500/20 font-mono" title="Springfield, MA (Lower-Income)">01104 MA</button>
+            <button type="button" data-sample-zip="01002" class="px-2 py-0.5 rounded text-xs bg-[var(--secondary)] hover:bg-blue-500/20 font-mono" title="Amherst, MA">01002 MA</button>
+            <button type="button" data-sample-zip="60623" class="px-2 py-0.5 rounded text-xs bg-[var(--secondary)] hover:bg-blue-500/20 font-mono" title="Chicago, IL (High-Carbon + LMI)">60623 IL</button>
+            <button type="button" data-sample-zip="25301" class="px-2 py-0.5 rounded text-xs bg-[var(--secondary)] hover:bg-blue-500/20 font-mono" title="Charleston, WV (Coal Grid + LMI)">25301 WV</button>
+            <button type="button" data-sample-zip="46201" class="px-2 py-0.5 rounded text-xs bg-[var(--secondary)] hover:bg-blue-500/20 font-mono" title="Indianapolis, IN">46201 IN</button>
+            <button type="button" data-sample-zip="90210" class="px-2 py-0.5 rounded text-xs bg-[var(--secondary)] hover:bg-blue-500/20 font-mono" title="Beverly Hills, CA (Saturated High-Income)">90210 CA</button>
+          </div>
+
+          <div id="zip-receipt-body" class="mt-3"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: PRIORITIES, WHO GETS PAID & DESIGN SPACE TRADE-OFFS          -->
+    <!-- =================================================================== -->
+    <section id="tab-pane-objectives" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Left Column: Priority Weights, Distributional Accounting & Mechanics (5 cols) -->
+      <div class="lg:col-span-5 space-y-4">
+        <!-- Priority Sliders -->
+        <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-3">
+          <div>
+            <h2 class="text-sm font-semibold">Custom Policy Priority Weights</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Adjust how your fixed budget balances carbon siting, clean energy, lower-income access, and windfall control.</p>
+          </div>
+
+          <div class="space-y-2.5">
+            <div>
+              <div class="flex justify-between text-xs font-medium mb-0.5">
+                <span>Avoided Grid Carbon (Higher-Emissions Grids)</span>
+                <span id="val-wCO" class="font-mono font-semibold">85%</span>
+              </div>
+              <input id="slider-wCO" type="range" min="0" max="100" step="5" value="85" class="w-full h-1.5" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs font-medium mb-0.5">
+                <span>Clean Electricity Generation (High Sunlight)</span>
+                <span id="val-wEG" class="font-mono font-semibold">35%</span>
+              </div>
+              <input id="slider-wEG" type="range" min="0" max="100" step="5" value="35" class="w-full h-1.5" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs font-medium mb-0.5">
+                <span>Lower- &amp; Moderate-Income Household Access</span>
+                <span id="val-wIE" class="font-mono font-semibold">80%</span>
+              </div>
+              <input id="slider-wIE" type="range" min="0" max="100" step="5" value="80" class="w-full h-1.5" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs font-medium mb-0.5">
+                <span>Underserved &amp; Minority Community Parity</span>
+                <span id="val-wRE" class="font-mono font-semibold">80%</span>
+              </div>
+              <input id="slider-wRE" type="range" min="0" max="100" step="5" value="80" class="w-full h-1.5" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs font-medium mb-0.5">
+                <span>Anti-Windfall Discipline (Avoid Paying Already-Willing Homes)</span>
+                <span id="val-wCE" class="font-mono font-semibold">75%</span>
+              </div>
+              <input id="slider-wCE" type="range" min="0" max="100" step="5" value="75" class="w-full h-1.5" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Distributional Accounting: Where Every $100 Goes -->
+        <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-2.5">
+          <div>
+            <h2 class="text-sm font-semibold">Who Gets Paid? Distribution of Program Dollars</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Compares how every $100 of public/ratepayer funds is split between net-new vs. windfall adopters and across household income brackets.</p>
+          </div>
+          <div id="distributional-breakdown-body" class="space-y-3 pt-1"></div>
+        </div>
+
+        <!-- Additional Program Mechanics -->
+        <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-3">
+          <h2 class="text-sm font-semibold">Cost-Sharing &amp; Market Assumptions</h2>
+
+          <div>
+            <div class="flex justify-between text-xs mb-0.5">
+              <span class="text-[var(--muted-foreground)]">Base Federal / State Cost-Share Target</span>
+              <span id="val-fed-share" class="font-mono font-semibold">70% Fed / 30% State</span>
+            </div>
+            <input id="ctrl-fed-share" type="range" min="30" max="90" step="5" value="70" class="w-full h-1.5" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="ctrl-temporal" class="block text-xs text-[var(--muted-foreground)] mb-1">5-Year Rollout Pacing</label>
+              <select id="ctrl-temporal" class="w-full text-xs font-medium rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5">
+                <option value="constant" selected>Steady 5-Year Schedule</option>
+                <option value="seed_taper">Front-Load Low-Adoption Areas (Seed &amp; Taper)</option>
+              </select>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-[var(--muted-foreground)]">Hardware / Tariff Cost Shift</span>
+                <span id="val-tariff" class="font-mono font-semibold">$0 ($17.5k)</span>
+              </div>
+              <input id="ctrl-tariff" type="range" min="-1500" max="2000" step="250" value="0" class="w-full h-1.5 mt-1.5" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Design Space Trade-Off Frontier & 5-Yr Trajectory (7 cols) -->
+      <div class="lg:col-span-7 space-y-4">
+        <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+            <div>
+              <h3 class="text-sm font-semibold">Design Space Trade-Offs: Targeted Schedules (Circles) vs. Flat Subsidies (Squares)</h3>
+              <p class="text-xs text-[var(--muted-foreground)]">Up and to the right indicates stronger performance on both policy goals.</p>
+            </div>
+            <select id="ctrl-pareto-axis" class="text-xs font-medium rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 py-1">
+              <option value="equity_vs_carbon" selected>Income Parity (%) vs. Caused CO2 Avoided</option>
+              <option value="lmi_vs_added">Lower-Income (&lt;$75k) Share (%) vs. Caused Installs</option>
+              <option value="budget_vs_add_carbon">5-Yr Program Cost vs. Caused CO2 Avoided</option>
+            </select>
+          </div>
+          <div class="w-full h-[275px]">
+            <canvas id="chart-pareto" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+            <div>
+              <h3 class="text-sm font-semibold">5-Year Program Rollout Trajectory (2027–2031) vs. Baseline</h3>
+              <p class="text-xs text-[var(--muted-foreground)]">Track annual installations, cumulative annual carbon avoided, and annual budget outlay.</p>
+            </div>
+            <select id="ctrl-traj-metric" class="text-xs font-medium rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 py-1">
+              <option value="installs" selected>Annual Rooftop Installations</option>
+              <option value="co2_rate">Cumulative Annual CO2 Avoided (Mt/yr)</option>
+              <option value="spend">Annual Program Outlay ($/yr)</option>
+            </select>
+          </div>
+          <div class="w-full h-[230px]">
+            <canvas id="chart-trajectory" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: POST-2025 BEHAVIORAL UNCERTAINTY & ROBUSTNESS                -->
+    <!-- =================================================================== -->
+    <section id="tab-pane-behavior" class="hidden space-y-4">
+      <!-- Top Context & Annual Re-Pricing Control Banner -->
+      <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="space-y-1 max-w-3xl">
+          <h2 class="text-sm font-semibold">Testing Your Schedule Against Uncertain Post-2025 Household Behavior</h2>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            All five behavioral models below fit historical pre-2026 U.S. adoption data, yet they predict very different responses now that the 30% federal homeowner credit has ended. Toggle <strong>Annual Re-Pricing</strong> to see how adjusting your simple tiers once a year from observed uptake protects a fixed ratepayer or public budget.
+          </p>
+        </div>
+        <div class="flex items-center gap-2.5 flex-wrap shrink-0">
+          <label for="ctrl-annual-reprice-tab3" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)]/60 cursor-pointer text-xs font-semibold">
+            <input id="ctrl-annual-reprice-tab3" type="checkbox" checked class="rounded border-[var(--border)] text-blue-600 focus:ring-blue-500 h-3.5 w-3.5" />
+            <span>Re-Price Tiers Yearly to Protect Budget</span>
+          </label>
+          <button id="btn-activate-robust" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors">
+            Switch to Behavior-Robust Schedule
+          </button>
+        </div>
+      </div>
+
+      <div id="behavior-model-explainer" class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)]"></div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-6 p-4 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+          <h3 class="text-sm font-semibold mb-1">Cross-Model Robustness &amp; Budget Protection Audit</h3>
+          <p class="text-xs text-[var(--muted-foreground)] mb-2">How your currently selected schedule performs if real households follow each of the 5 behavioral models.</p>
+          <div class="w-full h-[245px]">
+            <canvas id="chart-behavior-stress" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 p-4 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+          <h3 class="text-sm font-semibold mb-1">Household Adoption Response by Income Bracket (Selected ZIP)</h3>
+          <p class="text-xs text-[var(--muted-foreground)] mb-2">5-year adoption share from &lt;$35k to $150k+ as total incentive rises; dashed vertical line = active ZIP rebate.</p>
+          <div class="w-full h-[245px]">
+            <canvas id="chart-household-curve" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] overflow-x-auto">
+        <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+          <h3 class="text-sm font-semibold">5-Model Behavioral Comparison Matrix (Click any row to set as active planning model)</h3>
+          <span id="reprice-status-pill" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"></span>
+        </div>
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+              <th class="py-2 px-3">If Real Households Follow...</th>
+              <th class="py-2 px-2 text-right">Total Installs</th>
+              <th class="py-2 px-2 text-right">Caused Installs</th>
+              <th class="py-2 px-2 text-right">Cost / Added</th>
+              <th class="py-2 px-2 text-right">Windfall %</th>
+              <th class="py-2 px-2 text-right">LMI (&lt;$75k)</th>
+              <th class="py-2 px-2 text-right">Net $/tCO2</th>
+              <th class="py-2 px-3 text-right">Realized Spend (vs. Unadjusted)</th>
+            </tr>
+          </thead>
+          <tbody id="behavior-matrix-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: STATE & UTILITY LEDGER & SCHEDULE EXPORTS                    -->
+    <!-- =================================================================== -->
+    <section id="tab-pane-states" class="hidden p-4 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-3">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+        <div>
+          <h2 class="text-sm font-semibold">50-State + D.C. Ratepayer Cost, Additionality &amp; Impact Ledger</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Click any column header to sort, or click any state row to inspect that state on the map.</p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <input id="state-table-search" type="text" placeholder="Filter state..." aria-label="Filter states by name or code" class="w-[140px] text-xs rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
+          <button id="btn-export-brief" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--secondary)] hover:bg-blue-500/15">
+            Export Policy Brief (.md)
+          </button>
+          <button id="btn-export-states" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--secondary)] hover:bg-blue-500/15">
+            Export 50-State CSV
+          </button>
+          <button id="btn-export-zips" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700">
+            Export ZIP Schedule CSV
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto max-h-[510px] overflow-y-auto border border-[var(--border)] rounded-lg">
+        <table class="w-full text-left border-collapse">
+          <thead class="sticky top-0 bg-[var(--card)] border-b border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+            <tr>
+              <th data-sort-state="name" class="py-2.5 px-3 cursor-pointer hover:text-[var(--foreground)]">State ↕</th>
+              <th data-sort-state="avgIncentiveUsd" class="py-2.5 px-2 text-right cursor-pointer hover:text-[var(--foreground)]">Avg Rebate ↕</th>
+              <th data-sort-state="fmapSharePct" class="py-2.5 px-2 text-right cursor-pointer hover:text-[var(--foreground)]">Fed / State ↕</th>
+              <th data-sort-state="fedSpendM" class="py-2.5 px-2 text-right cursor-pointer hover:text-[var(--foreground)]">Fed ($M) ↕</th>
+              <th data-sort-state="stateSpendM" class="py-2.5 px-2 text-right cursor-pointer hover:text-[var(--foreground)]">State/Util ($M) ↕</th>
+              <th data-sort-state="ratepayerBillMonthlyUsd" class="py-2.5 px-2 text-right cursor-pointer hover:text-[var(--foreground)]">Non-Solar Bill ↕</th>
+              <th data-sort-state="newInstalls" class="py-2.5 px-2 text-right cursor-pointer hover:text-[var(--foreground)]">Total Installs ↕</th>
+              <th data-sort-state="additionalInstalls" class="py-2.5 px-2 text-right cursor-pointer hover:text-[var(--foreground)]">Caused (+New) ↕</th>
+              <th data-sort-state="costPerAddedUsd" class="py-2.5 px-2 text-right cursor-pointer hover:text-[var(--foreground)]">Cost / Added ↕</th>
+              <th data-sort-state="lmiSharePct" class="py-2.5 px-2 text-right cursor-pointer hover:text-[var(--foreground)]">LMI Share ↕</th>
+              <th data-sort-state="netCostPerTonUsd" class="py-2.5 px-3 text-right cursor-pointer hover:text-[var(--foreground)]">Net $/tCO2 ↕</th>
+            </tr>
+          </thead>
+          <tbody id="states-compact-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- __BUNDLED_SCRIPTS__ -->
+</body>
+</html>
