@@ -1,34 +1,28 @@
-# Solar Incentive Policy Planner (Sloan Proposal Edition)
+# Solar Incentive Policy Planner (Simplified Paper Edition)
 
-An open, non-partisan decision-support workspace built for **utility program planners, state energy regulators, and federal policy analysts** to evaluate residential solar incentive schedules on fixed budgets after the expiration of the federal Section 25D homeowner tax credit (2027–2031 planning window).
+A zero-server, interactive policy dashboard scoped strictly to the working paper draft **"Beyond Flat Credits: Behavior-Aware Dynamic Incentive Design for Residential Solar"** (e-Energy '27).
 
-## Quick Start (Zero Setup)
+## Quick Start
 
-- **Open Standalone:** Download and open `index.html` directly in any modern browser (Chrome, Safari, Edge, Firefox). All 10,497 U.S. ZIP codes (50 states + D.C., 41,988 ZIP-income cohorts) and solvers run locally in milliseconds with zero server setup.
+- **Zero-Setup Standalone:** Open `index.html` directly in any modern browser (works 100% offline with all 10,497 U.S. ZIP codes, 41,988 income cohorts, and millisecond solvers bundled in one file).
 - **Developer Mode:** Edit modular files under `src/` and recompile `index.html` and `dev.html` via:
   ```bash
   python3 scripts/build_standalone.py
   ```
 
-## Key Revisions Aligned with the Sloan Foundation Proposal
+## Scope Aligned with the Paper Draft
 
-1. **Analyst-Ready Plain Language & Zero-Training Workflow**
-   - Replaced academic/paper-internal jargon with clear utility and regulatory terminology (*Program-Caused Installations*, *Windfall Share (Would Install Anyway)*, *Cost per Added System*, *Non-Solar Ratepayer Bill Impact*, and *Lower-Income Dollar Share*).
-   - Added **5 One-Click Quick-Start Scenarios** (*National Fed–State Cost-Share*, *Massachusetts Ratepayer Redesign (MA)*, *Illinois Fixed-Budget Grid (IL)*, *High-Carbon & LMI Access (WV)*, and *Uncertain Behavior Hedge*) plus a collapsible **Quick Guide & Glossary**.
-   - Consolidated all key design levers (Jurisdiction, Strategy, Delivery Instrument, Fixed Budget, Funding Mode, Simple Tiers, Behavioral Model, Baseline Comparison, and Annual Re-Pricing) into a single clean top deck.
-
-2. **Ratepayer Affordability, Windfall Accounting & Distributional Incidence**
-   - Directly computes **Cost per Caused Installation (`$/added solar home`)**, **Windfall Dollar Share (`%` paid to households who would install anyway)**, and **Estimated Non-Solar Ratepayer Electricity Bill Impact (`$/month` across non-solar households)**.
-   - Adds a **"Who Gets Paid?" Distributional Panel** (Tab 2) comparing net-new vs. windfall spending and the share of program dollars reaching each household income bracket (`<$35k`, `$35k–$75k`, `$75k–$150k`, `$150k+`).
-
-3. **Standalone State / Utility Programs & Per-kWh Tariff Comparison**
-   - Adds **Standalone State / Utility Program (`$0 Federal`)** mode with automatic state-scale `$M` budget controls and state-relative demographic normalization (so analysts in states like Massachusetts or Illinois can optimize their own ratepayer budgets across their own ZIP codes).
-   - Adds **Per-kWh Production Tariff / Bill Credit (e.g., SMART)** alongside Upfront Point-of-Sale Rebates, Upfront Rebate + Zero-Down Low-Income Loans, and Non-Refundable Tax Credits, capturing household discounting of delayed tariff streams (*De Groote & Verboven 2019*).
-   - Adds **Equal-Budget Flat Subsidy** as the default comparison baseline to isolate what targeted tiers achieve at identical public/ratepayer cost.
-
-4. **Post-2025 Behavioral Uncertainty, Annual Re-Pricing & Robust Schedules**
-   - Implements the **Behavior-Robust Schedule** (synthesizing a minimax/ensemble hedge across all five household adoption models `B1`–`B5`).
-   - Implements **Annual Re-Pricing from Observed Uptake** (adjusting simple tiers after Year 1 to protect fixed public/ratepayer budgets when real household behavior diverges from planning assumptions).
-
-5. **Regulator-Ready Exports**
-   - One-click export of a formatted **Policy Brief (`.md`)**, **50-State Ratepayer & Additionality Ledger (`.csv`)**, and **ZIP-Level Statutory Schedule (`.csv`)**.
+- **Upfront Per-System Rebates Only:** Models direct upfront rebates on a standardized 7 kW ($17,500) residential PV system (deferring alternative delivery vehicles such as tax credits, per-kWh tariffs, and zero-down loans to future work).
+- **Single-Agency Planning (National or Single-State):** Supports a single fixed 5-year budget $B$ across either all 10,497 U.S. ZIP codes (\$3B–\$35B) or any individual state (e.g., MA \$420M, IL \$550M, WV \$95M), with automatic regional normalization (deferring intergovernmental federal–state cost-sharing formulas to future work).
+- **Four Empirically Calibrated, Orthogonal Household Behavior Models (`B1`–`B4`):**
+  - `B1` — Payback Rule (*Across areas*; relative payback pinned to $-0.93$ national elasticity)
+  - `B2` — Credit & Discounting (*Across income cohorts*; $17\%\to 11\%$ wealth discount spread + income credit gate)
+  - `B3` — Neighbor Visibility (*Along installed base*; local saturation factor normalized to $1.0$ at 2025 stock $u_{z,0}$)
+  - `B4` — Intertemporal Timing (*Across years*; waiting under 2.5%/yr PV cost decline + pull-forward before rebate cuts & Year-4 sunset)
+- **Pure MCKP Lagrangian Solver & $K$-Tier Compression:** Maximizes program-caused multi-objective value $V_{z,m} = \Delta E^{\text{add}}_{z,m} s_z$ over the four societal objectives (carbon, energy, income equity, racial equity) with no ad-hoc windfall penalty parameters, reports Proposition 1 dual gap certificates, and compresses schedules into $K \in \{1, 3, 5, 9\}$ tiers.
+- **Ex-Ante & Ex-Post Uncertainty Defenses:** Pairs the 4-model **Behavior-Robust** hedge ($\theta = 0.55$) with **Damped Closed-Loop Annual Re-Pricing** (Algorithm 2, $\pm 20\%$/yr ramp bound) updating tier multipliers $r_t$ yearly from observed uptake, plus Spatial Targeting Regret $\mathcal{R}(I, b_{\text{true}})$.
+- **Four Synchronized Workspaces:**
+  1. **Map & ZIP Receipt** (5 layers, color-coded interactive tier pinning, and auditable 7 kW local ZIP Policy Receipts).
+  2. **Trade-Offs & Equity** (4 normalized priority weights, *Who Gets Paid?* bars, interactive click-to-switch Pareto frontier, and 5-year trajectories).
+  3. **Behavior Stress Lab** (clickable `B1`–`B4` cards, paired Locked vs. Re-Priced Budget Protection Audit, selected-ZIP cohort S-curves, and stress matrix).
+  4. **State Ledger & Export** (sortable 51-jurisdiction table and one-click Policy Brief `.md`, State `.csv`, and ZIP Schedule `.csv` exports).

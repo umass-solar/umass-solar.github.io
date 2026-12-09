@@ -1,76 +1,54 @@
 /**
  * src/ui/mapCanvas.js
  * -----------------------------------------------------------------------------
- * High-DPI HTML5 Canvas spatial renderer for all 10,497 U.S. ZIP codes across
- * 50 states + D.C. (with Alaska & Hawaii insets, Albers-approximated aspect
- * projection, instant state-level zoom, 6 analyst color layers including
- * Windfall Risk & Program-Caused Adoption, 60fps hover, and click-to-inspect).
+ * High-DPI HTML5 Canvas Albers map renderer for all 10,497 U.S. ZIP codes
+ * (50 states + D.C., AK/HI insets, instant single-state zoom, 5 in-scope
+ * spatial layers, interactive tier highlighting, and crisp floating tooltips).
  */
 
 (function (global) {
   "use strict";
 
   const MAP_MODES = {
-    total_incentive: {
-      id: "total_incentive",
-      label: "Total Rebate / Incentive ($)",
-      unit: "$",
-      domain: [0, 10500],
-      palette: "incentive",
-      legendStops: ["$0 (None)", "$2.5k", "$5.2k", "$8k", "$10.5k+"]
-    },
-    state_match: {
-      id: "state_match",
-      label: "State / Utility Share ($/System)",
-      unit: "$",
-      domain: [0, 6000],
-      palette: "teal",
-      legendStops: ["$0", "$1.5k", "$3k", "$4.5k", "$6k+"]
+    rebate: {
+      id: "rebate",
+      label: "Upfront Rebate ($)",
+      domain: [0, 11200],
+      palette: "rebate",
+      legendStops: ["$0 (Tier 0)", "$2.8k", "$5.6k", "$8.4k", "$11.2k"]
     },
     added_adoption: {
       id: "added_adoption",
-      label: "Program-Caused New Solar (% Roofs)",
-      unit: "%",
+      label: "Caused Solar (% Roofs)",
       domain: [0, 6.0],
-      palette: "viridis",
-      legendStops: ["0%", "1.5%", "3%", "4.5%", "6%+"]
+      palette: "adoption",
+      legendStops: ["0%", "1.5%", "3.0%", "4.5%", "6%+"]
     },
     windfall_share: {
       id: "windfall_share",
-      label: "Windfall Share (% Would Install Anyway)",
-      unit: "%",
-      domain: [20, 95],
+      label: "Windfall Share (%)",
+      domain: [15, 95],
       palette: "windfall",
-      legendStops: ["20% (High Impact)", "40%", "60%", "80%", "95% (Pure Windfall)"]
+      legendStops: ["15% (Efficient)", "35%", "55%", "75%", "95% (Windfall)"]
     },
     co2_intensity: {
       id: "co2_intensity",
-      label: "Grid Carbon Avoided / System (tCO2/yr)",
-      unit: "t/yr",
-      domain: [2.0, 9.5],
+      label: "Grid Carbon (tCO₂/yr)",
+      domain: [2.0, 9.0],
       palette: "carbon",
-      legendStops: ["2 t/yr", "4 t", "6 t", "8 t", "9.5+ t/yr"]
+      legendStops: ["2 t/yr", "3.8 t", "5.5 t", "7.2 t", "9+ t/yr"]
     },
     median_income: {
       id: "median_income",
-      label: "ZIP Median Household Income ($k)",
-      unit: "$k",
+      label: "Median Income ($k)",
       domain: [30, 160],
-      palette: "diverging_inc",
-      legendStops: ["$30k (Lower)", "$65k", "$95k", "$125k", "$160k+"]
+      palette: "income",
+      legendStops: ["$30k", "$62k", "$95k", "$128k", "$160k+"]
     }
   };
 
   function isLightTheme() {
-    if (document.documentElement.classList.contains("light")) return true;
-    if (document.documentElement.classList.contains("dark")) return false;
-    const bg = getComputedStyle(document.body).backgroundColor || "";
-    const m = bg.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
-    if (m) {
-      const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
-      return lum > 140;
-    }
-    return true;
+    return !document.documentElement.classList.contains("dark");
   }
 
   function lerp(a, b, t) {
@@ -90,64 +68,57 @@
     return alpha !== undefined ? `rgba(${r},${g},${b},${alpha})` : `rgb(${r},${g},${b})`;
   }
 
-  // Colorblind-safe, zero-purple civic/scientific palettes
+  // Colorblind-safe, warm civic solar palettes (zero purple)
   const PALETTES_LIGHT = {
-    incentive: [
-      [196, 203, 214], // $0 muted slate
-      [56, 189, 248],  // entry sky
-      [37, 99, 235],   // standard cobalt
-      [13, 148, 136],  // high priority teal
-      [217, 119, 6]    // top priority warm amber
+    rebate: [
+      [196, 194, 186], // $0 warm stone
+      [56, 189, 248],  // Entry sky
+      [15, 118, 110],  // Standard deep teal
+      [217, 119, 6],   // High solar amber
+      [194, 65, 12]    // Top burnt sienna
     ],
-    viridis: [
-      [203, 213, 225],
+    adoption: [
+      [203, 209, 214],
       [56, 189, 248],
-      [16, 185, 129],
+      [13, 148, 136],
       [234, 179, 8],
-      [217, 70, 38]
+      [194, 65, 12]
     ],
     windfall: [
-      [5, 150, 105],   // low windfall (high additionality) emerald
+      [5, 150, 105],   // Low windfall emerald
       [20, 184, 166],
       [148, 163, 184],
       [245, 158, 11],
-      [220, 38, 38]    // high windfall crimson
+      [220, 38, 38]    // High windfall crimson
     ],
     carbon: [
       [148, 163, 184],
-      [59, 130, 246],
+      [56, 189, 248],
       [245, 158, 11],
       [234, 88, 12],
       [185, 28, 28]
     ],
-    teal: [
-      [203, 213, 225],
-      [94, 234, 212],
-      [20, 184, 166],
-      [13, 148, 136],
-      [17, 94, 89]
-    ],
-    diverging_inc: [
+    income: [
       [217, 119, 6],
       [245, 158, 11],
       [148, 163, 184],
-      [59, 130, 246],
-      [29, 78, 216]
+      [13, 148, 136],
+      [15, 118, 110]
     ]
   };
 
   const PALETTES_DARK = {
-    incentive: [
-      [71, 85, 105],
+    rebate: [
+      [75, 85, 102],
       [56, 189, 248],
-      [59, 130, 246],
       [45, 212, 191],
-      [251, 191, 36]
+      [251, 191, 36],
+      [249, 115, 22]
     ],
-    viridis: [
-      [71, 85, 105],
+    adoption: [
+      [75, 85, 102],
       [56, 189, 248],
-      [52, 211, 153],
+      [45, 212, 191],
       [250, 204, 21],
       [251, 146, 60]
     ],
@@ -165,36 +136,37 @@
       [251, 146, 60],
       [248, 113, 113]
     ],
-    teal: [
-      [71, 85, 105],
-      [94, 234, 212],
-      [45, 212, 191],
-      [20, 184, 166],
-      [15, 118, 110]
-    ],
-    diverging_inc: [
+    income: [
       [251, 146, 60],
       [251, 191, 36],
       [148, 163, 184],
-      [96, 165, 250],
-      [59, 130, 246]
+      [45, 212, 191],
+      [56, 189, 248]
     ]
   };
+
+  function getRebateColor(usd) {
+    const stops = (isLightTheme() ? PALETTES_LIGHT : PALETTES_DARK).rebate;
+    if (usd <= 1) return sampleStopGradient(stops, 0);
+    const t = Math.max(0.18, Math.min(1.0, usd / 11200));
+    return sampleStopGradient(stops, t);
+  }
 
   function createZipMap(canvasEl, tooltipEl, callbacks) {
     const ctx = canvasEl.getContext("2d");
     let data = null;
     let policyResult = null;
-    let colorMode = "total_incentive";
+    let colorMode = "rebate";
     let filterStateIdx = null;
     let selectedZipIdx = null;
     let hoveredZipIdx = null;
+    let highlightTier = null; // Optional tier index highlight from tier cards
 
     let screenX = new Float32Array(0);
     let screenY = new Float32Array(0);
     let visibleMask = new Uint8Array(0);
     let widthCss = 800;
-    let heightCss = 440;
+    let heightCss = 450;
 
     function projectAll() {
       if (!data) return;
@@ -207,9 +179,9 @@
         visibleMask = new Uint8Array(Z);
       }
 
-      const pad = 22;
-      const w = Math.max(200, widthCss);
-      const h = Math.max(200, heightCss);
+      const pad = 24;
+      const w = Math.max(220, widthCss);
+      const h = Math.max(220, heightCss);
 
       if (typeof filterStateIdx === "number" && filterStateIdx >= 0) {
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -242,14 +214,13 @@
 
         for (let i = 0; i < Z; i++) {
           if (!visibleMask[i]) continue;
-          const px = zips[i][3] * cosLat;
-          const py = -zips[i][2];
-          screenX[i] = offX + (px - minX) * scale;
-          screenY[i] = offY + (py - minY) * scale;
+          screenX[i] = offX + (zips[i][3] * cosLat - minX) * scale;
+          screenY[i] = offY + (-zips[i][2] - minY) * scale;
         }
         return;
       }
 
+      // Contiguous US Albers-like projection + AK/HI insets
       const cos38 = 0.788;
       const cMinX = -124.8 * cos38;
       const cMaxX = -66.8 * cos38;
@@ -258,14 +229,12 @@
       const spanX = cMaxX - cMinX;
       const spanY = cMaxY - cMinY;
 
-      const usableH = h - 2 * pad;
-      const usableW = w - 2 * pad;
-      const scale = Math.min(usableW / spanX, usableH / spanY);
+      const scale = Math.min((w - 2 * pad) / spanX, (h - 2 * pad) / spanY);
       const offX = (w - spanX * scale) * 0.5;
-      const offY = (h - spanY * scale) * 0.46;
+      const offY = (h - spanY * scale) * 0.45;
 
-      const akBox = { x: 14, y: h - 96, w: 108, h: 80 };
-      const hiBox = { x: 130, y: h - 76, w: 86, h: 60 };
+      const akBox = { x: 14, y: h - 92, w: 102, h: 76 };
+      const hiBox = { x: 124, y: h - 72, w: 80, h: 56 };
 
       for (let i = 0; i < Z; i++) {
         visibleMask[i] = 1;
@@ -275,20 +244,18 @@
         const lon = z[3];
 
         if (stCode === "AK") {
-          const nx = (lon - -170) / (-130 - -170);
-          const ny = (71.5 - lat) / (71.5 - 54.0);
+          const nx = (lon - -170) / 40;
+          const ny = (71.5 - lat) / 17.5;
           screenX[i] = akBox.x + 10 + Math.max(0, Math.min(1, nx)) * (akBox.w - 20);
           screenY[i] = akBox.y + 10 + Math.max(0, Math.min(1, ny)) * (akBox.h - 20);
         } else if (stCode === "HI") {
-          const nx = (lon - -160.3) / (-154.7 - -160.3);
-          const ny = (22.3 - lat) / (22.3 - 18.9);
+          const nx = (lon - -160.3) / 5.6;
+          const ny = (22.3 - lat) / 3.4;
           screenX[i] = hiBox.x + 10 + Math.max(0, Math.min(1, nx)) * (hiBox.w - 20);
           screenY[i] = hiBox.y + 10 + Math.max(0, Math.min(1, ny)) * (hiBox.h - 20);
         } else {
-          const px = lon * cos38;
-          const py = -lat;
-          screenX[i] = offX + (px - cMinX) * scale;
-          screenY[i] = offY + (py - cMinY) * scale;
+          screenX[i] = offX + (lon * cos38 - cMinX) * scale;
+          screenY[i] = offY + (-lat - cMinY) * scale;
         }
       }
     }
@@ -296,25 +263,11 @@
     function getZipMetricValue(i) {
       const z = data.zips[i];
       if (!policyResult) return 0;
-      if (colorMode === "total_incentive") {
-        return policyResult.fedSchedule[i] + policyResult.stateSchedule[i];
-      }
-      if (colorMode === "state_match") {
-        return policyResult.stateSchedule[i];
-      }
-      if (colorMode === "added_adoption") {
-        const roofs = Math.max(1, z[8]);
-        return (100.0 * policyResult.evaluation.zipAdditionalInstalls[i]) / roofs;
-      }
-      if (colorMode === "windfall_share") {
-        return policyResult.evaluation.zipWindfallPct[i];
-      }
-      if (colorMode === "co2_intensity") {
-        return z[6];
-      }
-      if (colorMode === "median_income") {
-        return z[10] / 1000.0;
-      }
+      if (colorMode === "rebate") return policyResult.rebateSchedule[i];
+      if (colorMode === "added_adoption") return (100.0 * policyResult.evaluation.zipAdditionalInstalls[i]) / Math.max(1, z[8]);
+      if (colorMode === "windfall_share") return policyResult.evaluation.zipWindfallPct[i];
+      if (colorMode === "co2_intensity") return z[6];
+      if (colorMode === "median_income") return z[10] / 1000.0;
       return 0;
     }
 
@@ -341,79 +294,106 @@
 
       const light = isLightTheme();
       const pals = light ? PALETTES_LIGHT : PALETTES_DARK;
-      const modeCfg = MAP_MODES[colorMode] || MAP_MODES.total_incentive;
+      const modeCfg = MAP_MODES[colorMode] || MAP_MODES.rebate;
       const stops = pals[modeCfg.palette];
       const [dMin, dMax] = modeCfg.domain;
       const invSpan = 1.0 / Math.max(1e-6, dMax - dMin);
 
+      // AK / HI inset frames in national view
       if (filterStateIdx === null) {
-        ctx.strokeStyle = light ? "rgba(148,163,184,0.38)" : "rgba(148,163,184,0.22)";
-        ctx.fillStyle = light ? "rgba(241,245,249,0.55)" : "rgba(30,41,59,0.45)";
+        ctx.strokeStyle = light ? "rgba(108,105,96,0.28)" : "rgba(148,163,184,0.20)";
+        ctx.fillStyle = light ? "rgba(255,255,255,0.65)" : "rgba(20,26,36,0.55)";
         ctx.lineWidth = 1;
 
-        const akBox = { x: 14, y: heightCss - 96, w: 108, h: 80 };
-        const hiBox = { x: 130, y: heightCss - 76, w: 86, h: 60 };
+        const akBox = { x: 14, y: heightCss - 92, w: 102, h: 76 };
+        const hiBox = { x: 124, y: heightCss - 72, w: 80, h: 56 };
         ctx.beginPath();
-        ctx.roundRect(akBox.x, akBox.y, akBox.w, akBox.h, 6);
+        ctx.roundRect(akBox.x, akBox.y, akBox.w, akBox.h, 8);
         ctx.fill();
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.roundRect(hiBox.x, hiBox.y, hiBox.w, hiBox.h, 6);
+        ctx.roundRect(hiBox.x, hiBox.y, hiBox.w, hiBox.h, 8);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = light ? "#64748b" : "#94a3b8";
-        ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.fillStyle = light ? "#6c6960" : "#8b9bb4";
+        ctx.font = "600 12px 'Plus Jakarta Sans', -apple-system, sans-serif";
         ctx.fillText("AK", akBox.x + 8, akBox.y + 16);
         ctx.fillText("HI", hiBox.x + 8, hiBox.y + 16);
       }
 
       const Z = data.zips.length;
       const isZoomed = filterStateIdx !== null;
-      const baseRadius = isZoomed ? 4.5 : widthCss > 720 ? 2.15 : 1.75;
-      const alpha = isZoomed ? 0.88 : 0.78;
+      const baseR = isZoomed ? 4.6 : widthCss > 720 ? 2.25 : 1.85;
+      const hasTierPin = highlightTier !== null;
 
+      // Two-pass painter: dim/zero ZIPs underneath, highlighted/active ZIPs on top
       for (let pass = 0; pass < 2; pass++) {
         for (let i = 0; i < Z; i++) {
           if (!visibleMask[i]) continue;
           const val = getZipMetricValue(i);
-          const isZero =
-            (colorMode === "total_incentive" || colorMode === "state_match" || colorMode === "added_adoption") &&
-            val <= 0.05;
-          if ((pass === 0 && !isZero) || (pass === 1 && isZero)) continue;
+          const isZero = (colorMode === "rebate" || colorMode === "added_adoption") && val <= 0.05;
+          const matchesPin = !hasTierPin || policyResult.tierIndexPerZip[i] === highlightTier;
+          const isForeground = hasTierPin ? matchesPin : !isZero;
 
-          const t = isZero ? 0 : (val - dMin) * invSpan;
-          ctx.fillStyle = sampleStopGradient(stops, t, isZero ? (light ? 0.40 : 0.34) : alpha);
-          const r = isZero && !isZoomed ? baseRadius * 0.82 : baseRadius;
+          if ((pass === 0 && isForeground) || (pass === 1 && !isForeground)) continue;
 
+          let t = isZero ? 0 : (val - dMin) * invSpan;
+          if (colorMode === "rebate" && !isZero) {
+            t = Math.max(0.18, Math.min(1.0, t));
+          }
+
+          let alpha = isZoomed ? 0.90 : 0.82;
+          let r = baseR;
+          if (hasTierPin) {
+            if (!matchesPin) {
+              alpha = light ? 0.14 : 0.12;
+              r = baseR * 0.78;
+            } else {
+              alpha = 0.95;
+              r = isZoomed ? baseR * 1.15 : baseR * 1.25;
+            }
+          } else if (isZero) {
+            alpha = light ? 0.42 : 0.32;
+            r = isZoomed ? baseR * 0.88 : baseR * 0.82;
+          }
+
+          ctx.fillStyle = sampleStopGradient(stops, t, alpha);
           ctx.beginPath();
           ctx.arc(screenX[i], screenY[i], r, 0, Math.PI * 2);
           ctx.fill();
         }
       }
 
-      const highlightIndices = [];
-      if (selectedZipIdx !== null && visibleMask[selectedZipIdx]) highlightIndices.push({ idx: selectedZipIdx, selected: true });
+      // Selected & hovered markers
+      const markers = [];
+      if (selectedZipIdx !== null && visibleMask[selectedZipIdx]) markers.push({ idx: selectedZipIdx, selected: true });
       if (hoveredZipIdx !== null && hoveredZipIdx !== selectedZipIdx && visibleMask[hoveredZipIdx]) {
-        highlightIndices.push({ idx: hoveredZipIdx, selected: false });
+        markers.push({ idx: hoveredZipIdx, selected: false });
       }
 
-      for (const item of highlightIndices) {
-        const x = screenX[item.idx];
-        const y = screenY[item.idx];
+      for (const m of markers) {
+        const x = screenX[m.idx];
+        const y = screenY[m.idx];
+        if (m.selected) {
+          ctx.beginPath();
+          ctx.arc(x, y, 12, 0, Math.PI * 2);
+          ctx.fillStyle = light ? "rgba(15,118,110,0.18)" : "rgba(45,212,191,0.22)";
+          ctx.fill();
+        }
         ctx.beginPath();
-        ctx.arc(x, y, item.selected ? 7.5 : 6.0, 0, Math.PI * 2);
-        ctx.fillStyle = item.selected ? (light ? "#0f172a" : "#f8fafc") : "rgba(59,130,246,0.25)";
+        ctx.arc(x, y, m.selected ? 7 : 5.8, 0, Math.PI * 2);
+        ctx.fillStyle = m.selected ? (light ? "#18181b" : "#f8fafc") : "rgba(15,118,110,0.28)";
         ctx.fill();
         ctx.lineWidth = 2.2;
-        ctx.strokeStyle = item.selected ? (light ? "#ffffff" : "#0f172a") : "#3b82f6";
+        ctx.strokeStyle = m.selected ? (light ? "#ffffff" : "#0c1017") : light ? "#0f766e" : "#2dd4bf";
         ctx.stroke();
 
-        if (item.selected) {
+        if (m.selected) {
           ctx.beginPath();
-          ctx.arc(x, y, 3.2, 0, Math.PI * 2);
-          ctx.fillStyle = "#f97316";
+          ctx.arc(x, y, 2.8, 0, Math.PI * 2);
+          ctx.fillStyle = "#f59e0b";
           ctx.fill();
         }
       }
@@ -424,9 +404,9 @@
     function findNearestZip(mx, my) {
       if (!data) return null;
       const Z = data.zips.length;
-      const maxDistSq = filterStateIdx !== null ? 240 : 100;
+      const maxD2 = filterStateIdx !== null ? 260 : 110;
       let bestIdx = null;
-      let bestD2 = maxDistSq;
+      let bestD2 = maxD2;
       for (let i = 0; i < Z; i++) {
         if (!visibleMask[i]) continue;
         const dx = screenX[i] - mx;
@@ -456,30 +436,27 @@
       if (nearest !== null && tooltipEl) {
         const z = data.zips[nearest];
         const st = data.states[z[1]];
-        const fed = Math.round(policyResult.fedSchedule[nearest]);
-        const stSub = Math.round(policyResult.stateSchedule[nearest]);
-        const tot = fed + stSub;
+        const reb = Math.round(policyResult.rebateSchedule[nearest]);
         const nInst = policyResult.evaluation.zipInstalls[nearest];
         const nAdd = policyResult.evaluation.zipAdditionalInstalls[nearest];
         const wfPct = policyResult.evaluation.zipWindfallPct[nearest];
         const pb = policyResult.evaluation.zipPaybackY1[nearest];
 
         tooltipEl.innerHTML = `
-          <div class="font-semibold text-xs flex items-center justify-between gap-2">
-            <span>ZIP ${String(z[0]).padStart(5, "0")} · ${st.name}</span>
-            <span class="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono">$${tot.toLocaleString()}</span>
+          <div class="tt-head">
+            <span>ZIP ${String(z[0]).padStart(5, "0")} · ${st.code}</span>
+            <span class="tt-badge">$${reb.toLocaleString()}</span>
           </div>
-          <div class="mt-1 grid grid-cols-2 gap-x-2.5 gap-y-0.5 text-xs text-[var(--muted-foreground)]">
-            <span>Fed / State:</span><span class="text-right text-[var(--foreground)] font-medium">$${fed.toLocaleString()} / $${stSub.toLocaleString()}</span>
-            <span>5-Yr Installs:</span><span class="text-right text-[var(--foreground)] font-medium">${Math.round(nInst).toLocaleString()} (+${Math.round(nAdd).toLocaleString()} caused)</span>
-            <span>Windfall Share:</span><span class="text-right text-[var(--foreground)] font-medium">${tot > 0 ? wfPct.toFixed(0) + "% would adopt" : "$0 public spend"}</span>
-            <span>Simple Payback:</span><span class="text-right text-[var(--foreground)] font-medium">${pb < 45 ? pb.toFixed(1) + " yrs" : "N/A"}</span>
-            <span>Carbon & Income:</span><span class="text-right text-[var(--foreground)] font-medium">${z[6]} t/yr · $${Math.round(z[10] / 1000)}k</span>
+          <div class="tt-grid">
+            <span>5-Yr Installs</span><span class="tt-val">${Math.round(nInst).toLocaleString()} (+${Math.round(nAdd).toLocaleString()} caused)</span>
+            <span>Windfall</span><span class="tt-val">${reb > 0 ? wfPct.toFixed(0) + "% would adopt" : "$0 spend"}</span>
+            <span>Simple Payback</span><span class="tt-val">${pb < 45 ? pb.toFixed(1) + " yrs" : "N/A"}</span>
+            <span>Carbon · Income</span><span class="tt-val">${z[6]} t/yr · $${Math.round(z[10] / 1000)}k</span>
           </div>
         `;
         tooltipEl.classList.remove("hidden");
-        const left = Math.min(rect.width - 252, Math.max(8, mx + 14));
-        const top = Math.min(rect.height - 135, Math.max(8, my - 18));
+        const left = Math.min(rect.width - 258, Math.max(8, mx + 14));
+        const top = Math.min(rect.height - 130, Math.max(8, my - 18));
         tooltipEl.style.left = `${left}px`;
         tooltipEl.style.top = `${top}px`;
       } else if (tooltipEl) {
@@ -505,7 +482,6 @@
       projectAll();
       render();
     });
-    window.addEventListener("themechange", render);
 
     return {
       update(nextData, nextPolicyResult, opts) {
@@ -516,6 +492,7 @@
           if (opts.colorMode) colorMode = opts.colorMode;
           if (opts.filterStateIdx !== undefined) filterStateIdx = opts.filterStateIdx;
           if (opts.selectedZipIdx !== undefined) selectedZipIdx = opts.selectedZipIdx;
+          if (opts.highlightTier !== undefined) highlightTier = opts.highlightTier;
         }
         if (stateChanged || screenX.length !== data.zips.length) {
           projectAll();
@@ -530,16 +507,20 @@
         selectedZipIdx = idx;
         render();
       },
+      setHighlightTier(tierIdx) {
+        highlightTier = tierIdx;
+        render();
+      },
       repaint: render
     };
   }
 
-  global.SunSightMap = {
+  global.SolarMap = {
     MAP_MODES,
-    isLightTheme,
-    sampleStopGradient,
     PALETTES_LIGHT,
     PALETTES_DARK,
+    isLightTheme,
+    getRebateColor,
     createZipMap
   };
 })(typeof window !== "undefined" ? window : globalThis);

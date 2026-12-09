@@ -1,127 +1,97 @@
 /**
  * src/models/behavior.js
  * -----------------------------------------------------------------------------
- * Five literature-grounded Household Solar Adoption Behavior Models (B1-B5)
- * and four policy delivery instruments operating across all 10,497 real U.S.
- * ZIP codes x 4 ACS income cohorts (41,988 cohorts).
+ * Four empirically calibrated, orthogonal household solar adoption models
+ * (B1-B4) for direct upfront per-system rebates across 10,497 U.S. ZIP codes x
+ * 4 ACS income cohorts (41,988 cohorts), implementing Section 3 & Appendix A
+ * of the latest e-Energy '27 working draft:
  *
- * Grounded in the UMass SOLAR Lab SunSight series & Sloan Energy & Environment
- * framework:
- *   B1: Payback Period Rule (Sigrist et al. BuildSys '26; NREL dGen)
- *   B2: Cash, Credit & Tax-Liability Limits (Borenstein & Davis 2016; Matisoff & Johnson 2017)
- *   B3: Neighbor & Peer Visibility (Bollinger & Gillingham 2012; Zhang et al. 2016)
- *   B4: Upfront Cost Caution / Option Hurdle (Kahneman & Tversky 1979; Bauner & Crago 2015)
- *   B5: Local Norms & Fast-Payback ROI (Sigrist et al. e-Energy '25 & BuildSys '25)
- *
- * Delivery Instruments:
- *   - pos_rebate: Upfront Point-of-Sale Rebate at Purchase
- *   - pos_lmi_finance: Upfront Rebate + Zero-Down Low-Income Financing
- *   - perf_tariff: Ongoing Per-kWh Bill Credit / Production Tariff (e.g., MA SMART; De Groote & Verboven 2019)
- *   - tax_credit: Non-Refundable Tax Credit (Pre-2026 Section 25D Benchmark)
+ *   B1: Payback Rule (Across Areas)
+ *       NREL dGen; Gillingham & Tsvetanov (2019); Colas & Reynier (2026)
+ *   B2: Credit & Discounting (Across Income Cohorts)
+ *       Colas & Reynier (2025); Bollinger et al. (2025); O'Shaughnessy & Barbose (2026)
+ *   B3: Neighbor Visibility (Along Installed Base)
+ *       Bollinger & Gillingham (2012); Rai & Robinson (2015); Zhang et al. (2016)
+ *   B4: Intertemporal Timing (Across Years)
+ *       Bauner & Crago (2015); Hughes & Podolefsky (2015); Langer & Lemoine (2022); Souyris et al. (2026)
  */
 
 (function (global) {
   "use strict";
 
+  const BASE_SYSTEM_COST_USD = 17500; // Standardized 7 kW PV ($2.50/W)
+  const COST_FLOOR_USD = 1200;        // Minimum out-of-pocket floor C_min
+  const MIN_SAVINGS_USD = 180;        // Annual savings denominator floor S_min
+  const MAX_ANNUAL_PROB = 0.18;       // Annual rooftop turnover ceiling p_max
+  const MAX_REBATE_USD = 13500;       // Upper rebate clip I_max under re-pricing
+
   const BEHAVIOR_MODELS = {
     B1: {
       id: "B1",
-      shortName: "Payback Period Rule",
-      analystLabel: "Payback Period Rule (Standard Planning Baseline)",
-      badge: "Standard Baseline",
-      citation: "Sigrist et al. (BuildSys '26); NREL dGen",
+      shortName: "Payback Rule",
+      axis: "Across areas",
+      label: "B1 · Payback Rule",
+      fullName: "Payback Period Rule (Across Areas)",
+      driver: "Relative payback vs. state baseline (elasticity −0.93)",
+      citation: "NREL dGen; Gillingham & Tsvetanov (2019); Colas & Reynier (2026)",
       summary:
-        "Households adopt when simple payback (net upfront cost divided by annual bill savings) falls below their state's historical payback cutoff. Assumes $1 of delayed credit works almost like $1 of upfront cash.",
-      blindSpot:
-        "Overstates low-income adoption under tax credits or delayed tariffs and misses neighborhood peer effects."
+        "Maps relative payback P / P_ref through a calibrated logistic S-curve anchored to published national demand elasticity (−0.93; ~28% drop when a 30% credit ends).",
+      policyNote:
+        "Empirically disciplined spatial baseline; omits income credit gates, peer diffusion, and intertemporal timing."
     },
     B2: {
       id: "B2",
-      shortName: "Cash & Tax-Liability Limits",
-      analystLabel: "Cash, Credit & Tax Limits (Real-World Budget)",
-      badge: "Recommended Empirical",
-      citation: "Borenstein & Davis (2016); Matisoff & Johnson (2017)",
+      shortName: "Credit & Discounting",
+      axis: "Across income cohorts",
+      label: "B2 · Credit & Discounting",
+      fullName: "Credit Access & Implicit Discounting (Across Cohorts)",
+      driver: "17%→11% wealth discount spread + income credit gate",
+      citation: "Colas & Reynier (2025); Bollinger et al. (2025); O'Shaughnessy & Barbose (2026)",
       summary:
-        "Accounts for upfront cash/credit barriers, higher household discounting of delayed bill credits, and federal income-tax limits that prevent lower-income (<$50k) families from monetizing non-refundable tax credits.",
-      blindSpot:
-        "Highlights why upfront rebates and zero-down financing outperform tax credits and delayed per-kWh tariffs for lower-income homes."
+        "Pairs an empirically anchored 17%–11% implicit discount spread with a credit-access gate that relaxes as upfront rebates cut financed principal (~28% stronger median-income elasticity).",
+      policyNote:
+        "Shallow flat rebates pay affluent cohorts; closing equity gaps requires deep upfront rebates in lower-income ZIPs."
     },
     B3: {
       id: "B3",
-      shortName: "Neighbor & Peer Visibility",
-      analystLabel: "Neighbor & Peer Influence (Rooftop Diffusion)",
-      badge: "Peer Diffusion",
-      citation: "Bollinger & Gillingham (2012); Zhang et al. (2016)",
+      shortName: "Neighbor Visibility",
+      axis: "Along installed base",
+      label: "B3 · Neighbor Visibility",
+      fullName: "Neighbor Visibility & Peer Diffusion (Installed Base)",
+      driver: "Local rooftop saturation factor normalized at 2025 stock",
+      citation: "Bollinger & Gillingham (2012); Rai & Robinson (2015); Zhang et al. (2016)",
       summary:
-        "Installed panels act as visible neighborhood proof: low-adoption 'solar deserts' (<3% rooftop saturation) start slowly unless jump-started, while higher-adoption areas benefit from neighbor imitation.",
-      blindSpot:
-        "Underserved communities with few existing panels lag behind unless early-year rebates build local visibility."
+        "Multiplies the calibrated payback curve by a peer-visibility factor normalized to 1.0 at each ZIP's 2025 saturation u_0 and capped at 15%.",
+      policyNote:
+        "Early installs compound into Years 3–5 peer adoption waves, rewarding early seeding while requiring yearly re-pricing."
     },
     B4: {
       id: "B4",
-      shortName: "Upfront Cost Caution",
-      analystLabel: "Upfront Cost Caution (High Financial Hurdle)",
-      badge: "Loss Aversion",
-      citation: "Kahneman & Tversky (1979); Bauner & Crago (2015)",
+      shortName: "Intertemporal Timing",
+      axis: "Across years",
+      label: "B4 · Intertemporal Timing",
+      fullName: "Intertemporal Timing & Expectations (Across Years)",
+      driver: "Waiting under 2.5%/yr cost fall + pull-forward before cuts & sunset",
+      citation: "Bauner & Crago (2015); Hughes & Podolefsky (2015); Langer & Lemoine (2022); Souyris et al. (2026)",
       summary:
-        "Households treat solar as an irreversible major expense under rate and tariff uncertainty, requiring discounted 25-year bill savings of ~1.6x out-of-pocket cost before committing.",
-      blindSpot:
-        "Produces threshold effects: small rebates in high-hurdle areas buy very few added installs, while right-sized upfront rebates unlock strong uptake."
-    },
-    B5: {
-      id: "B5",
-      shortName: "Local Norms & Fast ROI",
-      analystLabel: "Local Market Norms & Fast-Payback (<6.5 Yr ROI)",
-      badge: "Regional Norms",
-      citation: "Sigrist et al. (e-Energy '25 & BuildSys '25)",
-      summary:
-        "Early-adopter markets tolerate 10-13 year paybacks, whereas households in skeptical or fossil-heavy states wait for clear kitchen-table economics (<6.5 year payback) and then adopt rapidly.",
-      blindSpot:
-        "Explains why high-carbon grids stay untapped under small flat subsidies yet respond strongly to targeted upfront rebates."
+        "Layers a bounded timing shift over B1 driven by expected one-year-ahead net cost changes: 2.5%/yr PV cost decline, adaptive extrapolation of annual re-pricing steps, and Year-4 program sunset.",
+      policyNote:
+        "Anticipating sharp rebate cuts causes pull-forward surges unless annual re-pricing is damped and ramp-bounded."
     }
   };
 
-  const DELIVERY_VEHICLES = {
-    pos_rebate: {
-      id: "pos_rebate",
-      name: "Upfront Rebate at Purchase (Point-of-Sale)",
-      shortName: "Upfront Cash Rebate",
-      desc: "Instant discount off the customer's installation invoice; 100% accessible regardless of income-tax liability."
-    },
-    pos_lmi_finance: {
-      id: "pos_lmi_finance",
-      name: "Upfront Rebate + Zero-Down Low-Income Loan",
-      shortName: "Upfront + 0%-Down LMI",
-      desc: "Instant invoice rebate paired with zero-down on-bill or green-bank financing for lower- and moderate-income (<$75k) homes."
-    },
-    perf_tariff: {
-      id: "perf_tariff",
-      name: "Per-kWh Production Tariff / Bill Credit (e.g., SMART)",
-      shortName: "Per-kWh Bill Tariff",
-      desc: "Paid over time per kWh generated on electricity bills. Households discount delayed payments vs. upfront rebates (De Groote & Verboven 2019)."
-    },
-    tax_credit: {
-      id: "tax_credit",
-      name: "Non-Refundable Tax Credit (Legacy Sec. 25D)",
-      shortName: "Tax Credit (Sec. 25D)",
-      desc: "Claimed at tax filing and capped by federal income-tax liability, missing most low-income (<$35k) households."
-    }
-  };
+  const BEHAVIOR_ORDER = ["B1", "B2", "B3", "B4"];
 
-  // Cohort definitions: Q1 (<$35k), Q2 ($35k-$75k), Q3 ($75k-$150k), Q4 ($150k+)
-  const COHORT_LABELS = [
-    "Low-Income (<$35k)",
-    "Moderate ($35k-$75k)",
-    "Middle ($75k-$150k)",
-    "Upper ($150k+)"
-  ];
-  const TAX_CAP_USD = [350, 2650, 7800, 16000];
-  const TAX_DELAY_FACTOR = [0.72, 0.82, 0.92, 0.97];
-  // Present-value perception of multi-year per-kWh tariff stream relative to $1 upfront rebate (De Groote & Verboven 2019)
-  const TARIFF_PV_DISCOUNT = [0.52, 0.64, 0.78, 0.88];
-  const IMPLICIT_DISCOUNT = [0.20, 0.135, 0.085, 0.055];
-  const LIQUIDITY_BASE_STD = [0.26, 0.56, 0.88, 0.99];
-  const LIQUIDITY_BASE_LMI_FIN = [0.88, 0.94, 0.96, 0.99];
+  // Four ACS household income cohorts: q in {0, 1, 2, 3}
+  const COHORT_LABELS = ["<$35k", "$35k–$75k", "$75k–$150k", "$150k+"];
+  const IMPLICIT_DISCOUNT = [0.17, 0.155, 0.13, 0.11]; // Bollinger et al. (2025) wealth spread
+  const CREDIT_GATE_BASE = [0.58, 0.74, 0.88, 0.96];  // Income-tiered credit access g^base_q
+
+  // Calibrated Appendix A Table 4 constants
+  const C1 = 0.65, K1 = 2.15;
+  const C2 = 0.78, K2 = 1.65, THETA2 = 0.85;
+  const C3 = 0.65, K3 = 2.15, ETA_PEER = 8.0, U_CAP = 0.15;
+  const C4 = 1.0, DELTA_PV = 0.025, RHO_EXP = 0.60, PSI_TIM = 0.50, ALPHA_TIM = 4.5;
 
   function sigmoid(x) {
     if (x > 12) return 0.999994;
@@ -130,39 +100,11 @@
   }
 
   function pvAnnuityFactor(r) {
-    const netR = Math.max(0.005, r - 0.02);
+    const netR = Math.max(0.005, r - 0.02); // 2%/yr utility escalation
     return (1.0 - Math.pow(1.0 + netR, -25)) / netR;
   }
 
   const PV_FACTORS_B2 = IMPLICIT_DISCOUNT.map(pvAnnuityFactor);
-  const PV_FACTOR_B4 = pvAnnuityFactor(0.075);
-
-  /**
-   * Compute effective perceived upfront-equivalent dollar value for income cohort q (0..3).
-   */
-  function effectiveSubsidy(fedUsd, stateUsd, q, vehicle, behaviorId) {
-    if (fedUsd <= 0 && stateUsd <= 0) return 0;
-    const f = fedUsd > 0 ? fedUsd : 0;
-    const s = stateUsd > 0 ? stateUsd : 0;
-    if (behaviorId === "B1") {
-      return vehicle === "perf_tariff" ? 0.94 * (f + s) : f + s;
-    }
-    if (vehicle === "tax_credit") {
-      const cap = TAX_CAP_USD[q];
-      const effFed = (f < cap ? f : cap) * TAX_DELAY_FACTOR[q];
-      const effState = s * (0.85 + 0.04 * q);
-      return effFed + effState;
-    }
-    if (vehicle === "perf_tariff") {
-      return (f + s) * TARIFF_PV_DISCOUNT[q];
-    }
-    if (vehicle === "pos_rebate") {
-      return f * 1.06 + s * 1.04;
-    }
-    // pos_lmi_finance
-    const lmiBoost = q <= 1 ? 1.14 : 1.05;
-    return (f + s) * lmiBoost;
-  }
 
   let _cachedStateRefs = null;
   function getStateRefs(states) {
@@ -170,123 +112,115 @@
       return _cachedStateRefs;
     }
     _cachedStateRefs = states.map((st) => {
-      const stateAnnualBase = Math.max(0.0018, Math.min(0.026, st.propYr * 1.65));
+      const beta = Math.max(0.0018, Math.min(0.026, st.propYr * 1.65));
       const refSav = Math.max(600, st.avgSunKwhKw * 7.0 * st.elecRate * 0.72);
-      const refPayback = Math.max(6.5, Math.min(16.5, 17500 / refSav));
-      const normShift = (0.48 - st.repProp) * 6.8;
-      const b2Base = Math.max(0.06, sigmoid(((refSav * PV_FACTORS_B2[2]) / 17500 - 0.92) * 3.0));
-      const b4Base = Math.max(0.05, sigmoid(((refSav * PV_FACTOR_B4) / (1.58 * 17500) - 0.92) * 4.6));
-      return {
-        stateAnnualBase,
-        refPayback,
-        normShift,
-        b2Base,
-        b4Base
-      };
+      const refPayback = Math.max(6.5, Math.min(16.5, BASE_SYSTEM_COST_USD / refSav));
+      const b2Base = Math.max(0.06, sigmoid(K2 * ((PV_FACTORS_B2[2] * refSav) / BASE_SYSTEM_COST_USD - THETA2)));
+      return { beta, refSav, refPayback, b2Base };
     });
     return _cachedStateRefs;
   }
 
   /**
-   * Core annual cohort adoption probability p_{z,q,t} in [0, 0.18].
+   * Closed-form annual adoption probability p^{(b)}_{z,q,t} in [0, 0.18].
+   * Exact implementation of Appendix A Equations (eq:app_cost)-(eq:app_b4).
+   *
+   * @param {number} savingsYr     Cohort annual electricity bill savings S_{z,q}
+   * @param {number} povertyProp   ZIP poverty fraction pov_z in [0,1]
+   * @param {object} stRef         State reference calibration { beta, refPayback, b2Base }
+   * @param {number} q             Income cohort index 0..3
+   * @param {number} rebateUsd     Current year rebate I_{z,t}
+   * @param {number} prevRebateUsd Prior year rebate I_{z,t-1} (equals I_{z,0} at t=0)
+   * @param {number} yearIdx       Program year t in {0,1,2,3,4}
+   * @param {number} currentUtil   Current rooftop saturation u_{z,t}
+   * @param {number} initUtil      Baseline 2025 rooftop saturation u_{z,0}
+   * @param {string} behId         "B1" | "B2" | "B3" | "B4"
    */
-  function cohortAnnualAdoptionProbFast(
+  function cohortAnnualProbFast(
     savingsYr,
     povertyProp,
     stRef,
     q,
-    fedUsd,
-    stateUsd,
+    rebateUsd,
+    prevRebateUsd,
     yearIdx,
     currentUtil,
-    behId,
-    vehicle,
-    baseCost
+    initUtil,
+    behId
   ) {
-    const effSub = effectiveSubsidy(fedUsd, stateUsd, q, vehicle, behId);
-    const netCost = Math.max(1200, baseCost - effSub);
-    const payback = netCost / (savingsYr > 180 ? savingsYr : 180);
+    const reb = rebateUsd > 0 ? rebateUsd : 0;
+    const netCost = Math.max(COST_FLOOR_USD, BASE_SYSTEM_COST_USD - reb);
+    const payback = netCost / (savingsYr > MIN_SAVINGS_USD ? savingsYr : MIN_SAVINGS_USD);
+    const relPayback = payback / stRef.refPayback;
+    const tauRel = 0.82 + 0.03 * yearIdx;
     const timeMaturity = 1.0 + 0.065 * yearIdx;
 
     let hazard = 0.0;
 
-    if (behId === "B1") {
-      const threshold = Math.min(15.5, stRef.refPayback - 2.0 + 0.50 * yearIdx);
-      const resp = sigmoid((threshold - payback) / 1.85);
-      const baseResp = Math.max(0.05, sigmoid((threshold - stRef.refPayback) / 1.85));
-      hazard = stRef.stateAnnualBase * timeMaturity * (resp / baseResp) * 0.56;
-    } else if (behId === "B2") {
-      const pvSavings = savingsYr * PV_FACTORS_B2[q];
-      const npvRatio = pvSavings / netCost;
-      let liqGate;
-      if (vehicle === "pos_lmi_finance") {
-        liqGate = LIQUIDITY_BASE_LMI_FIN[q];
+    if (behId === "B1" || behId === "B4") {
+      const resp = sigmoid(K1 * (tauRel - relPayback));
+      const baseResp = Math.max(0.05, sigmoid(K1 * (tauRel - 1.0)));
+      const hB1 = C1 * stRef.beta * timeMaturity * (resp / baseResp);
+
+      if (behId === "B1") {
+        hazard = hB1;
       } else {
-        // Delayed tax credits give 0 upfront invoice relief; ongoing per-kWh tariffs give only partial financing relief
-        const reliefFactor = vehicle === "tax_credit" ? 0.0 : vehicle === "perf_tariff" ? 0.22 : 1.0;
-        const costRelief = reliefFactor * Math.max(0, (17500 - netCost) / 15000);
-        liqGate = Math.min(0.96, LIQUIDITY_BASE_STD[q] + (1.0 - LIQUIDITY_BASE_STD[q]) * 0.58 * costRelief);
+        // B4: Intertemporal Timing & Expectations (eq:app_b4)
+        const prevReb = prevRebateUsd >= 0 ? prevRebateUsd : reb;
+        const expNextReb =
+          yearIdx < 4
+            ? Math.max(0, Math.min(MAX_REBATE_USD, reb + RHO_EXP * (reb - prevReb)))
+            : 0.0; // Known Year-4 sunset (I_hat_{z,5} = 0)
+        const expNextNetCost = Math.max(COST_FLOOR_USD, BASE_SYSTEM_COST_USD * (1.0 - DELTA_PV) - expNextReb);
+        const deltaWait = (expNextNetCost - netCost) / BASE_SYSTEM_COST_USD;
+        const timingMult = 1.0 + PSI_TIM * Math.tanh(ALPHA_TIM * deltaWait);
+        hazard = C4 * hB1 * timingMult;
       }
-      const resp = sigmoid((npvRatio - 0.92) * 3.0);
-      hazard = stRef.stateAnnualBase * timeMaturity * liqGate * (resp / stRef.b2Base) * 0.72;
-    } else if (behId === "B3") {
-      const threshold = Math.min(15.2, stRef.refPayback - 1.9 + 0.45 * yearIdx);
-      const finAttractive = sigmoid((threshold - payback) / 1.9);
-      const baseFin = Math.max(0.05, sigmoid((threshold - stRef.refPayback) / 1.9));
-      const peerBoost = 0.42 + 11.5 * (currentUtil < 0.15 ? currentUtil : 0.15);
-      const seedKick = netCost < 10200 && currentUtil < 0.03 ? 1.42 : 1.0;
-      hazard = stRef.stateAnnualBase * (finAttractive / baseFin) * peerBoost * seedKick * 0.54;
-    } else if (behId === "B4") {
-      const delayDisc = vehicle === "tax_credit" ? 0.78 : vehicle === "perf_tariff" ? 0.84 : 1.0;
-      const ptSub = effSub * delayDisc;
-      const ptNetCost = Math.max(1200, baseCost - ptSub);
-      const pv25 = savingsYr * PV_FACTOR_B4;
-      const optionRatio = pv25 / (1.58 * ptNetCost);
-      const resp = sigmoid((optionRatio - 0.92) * 4.6);
-      hazard = stRef.stateAnnualBase * timeMaturity * (resp / stRef.b4Base) * 0.44;
+    } else if (behId === "B2") {
+      // B2: Credit Access & Implicit Discounting (eq:app_liq & eq:app_b2)
+      const deltaC = Math.max(0.0, BASE_SYSTEM_COST_USD - netCost);
+      const gq = Math.min(0.98, CREDIT_GATE_BASE[q] + 0.55 * (1.0 - CREDIT_GATE_BASE[q]) * (deltaC / 15000.0));
+      const npvRatio = (PV_FACTORS_B2[q] * savingsYr) / netCost;
+      const resp = sigmoid(K2 * (npvRatio - THETA2));
+      hazard = C2 * stRef.beta * timeMaturity * gq * (resp / stRef.b2Base);
     } else {
-      const threshold = Math.max(5.4, Math.min(15.2, stRef.refPayback - 1.8 + stRef.normShift * 0.55 + 0.40 * yearIdx));
-      const baseThresh = Math.max(5.4, Math.min(15.2, stRef.refPayback - 1.8 + stRef.normShift * 0.55));
-      const baseResp = Math.max(0.05, sigmoid((baseThresh - stRef.refPayback) / 1.80));
-      const kitchenBonus = payback < 6.6 && stRef.normShift < 0 ? 1.38 : 1.0;
-      const resp = sigmoid((threshold - payback) / 1.80) * kitchenBonus;
-      hazard = stRef.stateAnnualBase * timeMaturity * (resp / baseResp) * 0.54;
+      // B3: Neighbor Visibility & Peer Diffusion normalized to 1.0 at u_{z,0} (eq:app_b3)
+      const resp = sigmoid(K3 * (tauRel - relPayback));
+      const baseResp = Math.max(0.05, sigmoid(K3 * (tauRel - 1.0)));
+      const uCur = currentUtil < U_CAP ? (currentUtil > 0 ? currentUtil : 0) : U_CAP;
+      const u0 = initUtil < U_CAP ? (initUtil > 0 ? initUtil : 0) : U_CAP;
+      const peerFactor = (1.0 + ETA_PEER * uCur) / (1.0 + ETA_PEER * u0);
+      hazard = C3 * stRef.beta * (resp / baseResp) * peerFactor;
     }
 
-    const povFriction =
-      vehicle === "pos_lmi_finance"
-        ? 1.0 - 0.14 * povertyProp
-        : 1.0 - 0.36 * povertyProp * (q === 0 ? 1.0 : 0.4);
-
-    const out = hazard * (povFriction > 0.35 ? povFriction : 0.35);
-    return out < 0 ? 0 : out > 0.18 ? 0.18 : out;
+    const povFriction = Math.max(0.35, 1.0 - 0.36 * povertyProp * (q === 0 ? 1.0 : 0.4));
+    const p = hazard * povFriction;
+    return p < 0 ? 0 : p > MAX_ANNUAL_PROB ? MAX_ANNUAL_PROB : p;
   }
 
-  function cohortAnnualAdoptionProb(zipRow, stateObj, q, fedUsd, stateUsd, yearIdx, currentUtil, params) {
-    const refs = getStateRefs([stateObj]);
-    const baseCost = 17500 + (params.deltaCostUsd || 0);
-    return cohortAnnualAdoptionProbFast(
+  function cohortAnnualProb(zipRow, stateObj, q, rebateUsd, yearIdx, currentUtil, behId, prevRebateUsd) {
+    const stRef = getStateRefs([stateObj])[0];
+    const initUtil = zipRow[7] / Math.max(1, zipRow[8]);
+    const prevReb = prevRebateUsd !== undefined ? prevRebateUsd : rebateUsd;
+    return cohortAnnualProbFast(
       zipRow[20 + q],
       zipRow[13],
-      refs[0],
+      stRef,
       q,
-      fedUsd,
-      stateUsd,
+      rebateUsd,
+      prevReb,
       yearIdx,
       currentUtil,
-      params.behaviorId,
-      params.vehicle,
-      baseCost
+      initUtil,
+      behId
     );
   }
 
-  const SEED_DESERT_SCHED = [1.36, 1.20, 1.00, 0.80, 0.64];
-  const SEED_SAT_SCHED = [0.90, 0.78, 0.65, 0.52, 0.40];
-
   /**
-   * Detailed 5-year simulation for a single ZIP (supports optional annualRepriceMultipliers[0..4]).
+   * Five-year recursive cohort simulation (2027-2031) for a single ZIP code.
+   * Tracks I_{z,t-1} cleanly for B4 and u_{z,0} cleanly for B3.
    */
-  function simulateZip5Year(zipRow, stateObj, fedBaseUsd, stateBaseUsd, params, stRefOpt) {
+  function simulateZip5Year(zipRow, stateObj, baseRebateUsd, behId, annualMultipliers, stRefOpt) {
     const existing0 = zipRow[7];
     const qualified = zipRow[8];
     const remaining = qualified - existing0;
@@ -294,8 +228,7 @@
       return {
         newInstalls: 0,
         lmiInstalls: 0,
-        fedSpend: 0,
-        stateSpend: 0,
+        totalSpend: 0,
         cohortInstalls: [0, 0, 0, 0],
         cohortSpend: [0, 0, 0, 0],
         yearlyInstalls: [0, 0, 0, 0, 0],
@@ -305,12 +238,6 @@
     }
 
     const stRef = stRefOpt || getStateRefs([stateObj])[0];
-    const behId = params.behaviorId;
-    const vehicle = params.vehicle;
-    const baseCost = 17500 + (params.deltaCostUsd || 0);
-    const isSeedTaper = params.temporalMode === "seed_taper";
-    const repriceMults = params.annualMultipliers || null;
-
     let rem0 = remaining * zipRow[16];
     let rem1 = remaining * zipRow[17];
     let rem2 = remaining * zipRow[18];
@@ -321,50 +248,37 @@
     const sav2 = zipRow[22];
     const sav3 = zipRow[23];
     const pov = zipRow[13];
-
     const invQual = 1.0 / (qualified > 1 ? qualified : 1);
-    const util0 = existing0 * invQual;
-    const isDesert = util0 < 0.03;
-    const isSat = util0 > 0.09;
+    const initUtil = existing0 * invQual;
 
+    const netCostY1 = Math.max(COST_FLOOR_USD, BASE_SYSTEM_COST_USD - Math.max(0, baseRebateUsd));
     const avgPaybackY1 =
-      zipRow[16] * (Math.max(1200, baseCost - effectiveSubsidy(fedBaseUsd, stateBaseUsd, 0, vehicle, behId)) / Math.max(180, sav0)) +
-      zipRow[17] * (Math.max(1200, baseCost - effectiveSubsidy(fedBaseUsd, stateBaseUsd, 1, vehicle, behId)) / Math.max(180, sav1)) +
-      zipRow[18] * (Math.max(1200, baseCost - effectiveSubsidy(fedBaseUsd, stateBaseUsd, 2, vehicle, behId)) / Math.max(180, sav2)) +
-      zipRow[19] * (Math.max(1200, baseCost - effectiveSubsidy(fedBaseUsd, stateBaseUsd, 3, vehicle, behId)) / Math.max(180, sav3));
+      zipRow[16] * (netCostY1 / Math.max(MIN_SAVINGS_USD, sav0)) +
+      zipRow[17] * (netCostY1 / Math.max(MIN_SAVINGS_USD, sav1)) +
+      zipRow[18] * (netCostY1 / Math.max(MIN_SAVINGS_USD, sav2)) +
+      zipRow[19] * (netCostY1 / Math.max(MIN_SAVINGS_USD, sav3));
 
     let totalNew = 0;
     let lmiNew = 0;
-    let fedSpend = 0;
-    let stateSpend = 0;
+    let totalSpend = 0;
     const cohortInstalls = [0, 0, 0, 0];
     const cohortSpend = [0, 0, 0, 0];
     const yearlyInstalls = [0, 0, 0, 0, 0];
     const yearlySpend = [0, 0, 0, 0, 0];
-    const taxCreditCapActive = vehicle === "tax_credit" && behId !== "B1";
+
+    let prevReb = Math.min(MAX_REBATE_USD, Math.max(0, baseRebateUsd * (annualMultipliers ? annualMultipliers[0] : 1.0)));
 
     for (let y = 0; y < 5; y++) {
-      let tMult = 1.0;
-      if (isSeedTaper) {
-        if (isDesert) tMult = SEED_DESERT_SCHED[y];
-        else if (isSat) tMult = SEED_SAT_SCHED[y];
-      }
-      if (repriceMults) {
-        tMult *= repriceMults[y];
-      }
-      const fedY = Math.min(13500, Math.max(0, fedBaseUsd * tMult));
-      const stateY = Math.min(11500, Math.max(0, stateBaseUsd * tMult));
-      const currentUtil = (existing0 + totalNew) * invQual;
+      const mult = annualMultipliers ? annualMultipliers[y] : 1.0;
+      const rebY = Math.min(MAX_REBATE_USD, Math.max(0, baseRebateUsd * mult));
+      const curUtil = (existing0 + totalNew) * invQual;
 
-      const p0 = rem0 > 0.01 ? cohortAnnualAdoptionProbFast(sav0, pov, stRef, 0, fedY, stateY, y, currentUtil, behId, vehicle, baseCost) : 0;
-      const p1 = rem1 > 0.01 ? cohortAnnualAdoptionProbFast(sav1, pov, stRef, 1, fedY, stateY, y, currentUtil, behId, vehicle, baseCost) : 0;
-      const p2 = rem2 > 0.01 ? cohortAnnualAdoptionProbFast(sav2, pov, stRef, 2, fedY, stateY, y, currentUtil, behId, vehicle, baseCost) : 0;
-      const p3 = rem3 > 0.01 ? cohortAnnualAdoptionProbFast(sav3, pov, stRef, 3, fedY, stateY, y, currentUtil, behId, vehicle, baseCost) : 0;
+      const a0 = rem0 > 0.01 ? rem0 * cohortAnnualProbFast(sav0, pov, stRef, 0, rebY, prevReb, y, curUtil, initUtil, behId) : 0;
+      const a1 = rem1 > 0.01 ? rem1 * cohortAnnualProbFast(sav1, pov, stRef, 1, rebY, prevReb, y, curUtil, initUtil, behId) : 0;
+      const a2 = rem2 > 0.01 ? rem2 * cohortAnnualProbFast(sav2, pov, stRef, 2, rebY, prevReb, y, curUtil, initUtil, behId) : 0;
+      const a3 = rem3 > 0.01 ? rem3 * cohortAnnualProbFast(sav3, pov, stRef, 3, rebY, prevReb, y, curUtil, initUtil, behId) : 0;
 
-      const a0 = rem0 * p0;
-      const a1 = rem1 * p1;
-      const a2 = rem2 * p2;
-      const a3 = rem3 * p3;
+      prevReb = rebY;
 
       rem0 -= a0;
       rem1 -= a1;
@@ -376,34 +290,24 @@
       cohortInstalls[2] += a2;
       cohortInstalls[3] += a3;
 
-      const yearAdd = a0 + a1 + a2 + a3;
+      cohortSpend[0] += a0 * rebY;
+      cohortSpend[1] += a1 * rebY;
+      cohortSpend[2] += a2 * rebY;
+      cohortSpend[3] += a3 * rebY;
+
+      const yrAdd = a0 + a1 + a2 + a3;
+      const yrSp = yrAdd * rebY;
+      totalNew += yrAdd;
       lmiNew += a0 + a1;
-
-      const f0 = taxCreditCapActive ? (fedY < TAX_CAP_USD[0] ? fedY : TAX_CAP_USD[0]) : fedY;
-      const f1 = taxCreditCapActive ? (fedY < TAX_CAP_USD[1] ? fedY : TAX_CAP_USD[1]) : fedY;
-      const f2 = taxCreditCapActive ? (fedY < TAX_CAP_USD[2] ? fedY : TAX_CAP_USD[2]) : fedY;
-      const f3 = taxCreditCapActive ? (fedY < TAX_CAP_USD[3] ? fedY : TAX_CAP_USD[3]) : fedY;
-
-      const yearFed = a0 * f0 + a1 * f1 + a2 * f2 + a3 * f3;
-      const yearSt = yearAdd * stateY;
-
-      cohortSpend[0] += a0 * (f0 + stateY);
-      cohortSpend[1] += a1 * (f1 + stateY);
-      cohortSpend[2] += a2 * (f2 + stateY);
-      cohortSpend[3] += a3 * (f3 + stateY);
-
-      totalNew += yearAdd;
-      fedSpend += yearFed;
-      stateSpend += yearSt;
-      yearlyInstalls[y] = yearAdd;
-      yearlySpend[y] = yearFed + yearSt;
+      totalSpend += yrSp;
+      yearlyInstalls[y] = yrAdd;
+      yearlySpend[y] = yrSp;
     }
 
     return {
       newInstalls: totalNew,
       lmiInstalls: lmiNew,
-      fedSpend,
-      stateSpend,
+      totalSpend,
       cohortInstalls,
       cohortSpend,
       yearlyInstalls,
@@ -413,34 +317,22 @@
   }
 
   /**
-   * Batch candidate grid evaluator across all 10,497 ZIPs x M candidate levels (~20 ms).
+   * Stage 1 Response-Surface Cache Builder across all 10,497 ZIPs x M levels.
+   * Evaluates constant-level 5-year trajectories (with Year-4 sunset for B4).
    */
-  function evaluateCandidateGrid(data, levels, stateFedShares, coordMode, params, buffers) {
+  function evaluateCandidateGrid(data, levels, behId, buffers) {
     const zips = data.zips;
     const states = data.states;
     const stRefs = getStateRefs(states);
     const Z = zips.length;
     const M = levels.length;
 
-    const behId = params.behaviorId;
-    const vehicle = params.vehicle;
-    const baseCost = 17500 + (params.deltaCostUsd || 0);
-    const isSeedTaper = params.temporalMode === "seed_taper";
-    const taxCreditCapActive = vehicle === "tax_credit" && behId !== "B1";
-
     const outInstalls = buffers.installs;
-    const outLmi = buffers.lmiInstalls;
-    const outFed = buffers.fedSpend;
-    const outState = buffers.stateSpend;
+    const outSpend = buffers.spend;
 
     for (let i = 0; i < Z; i++) {
       const z = zips[i];
-      const stIdx = z[1];
-      const st = states[stIdx];
-      const stRef = stRefs[stIdx];
-      const fmap = stateFedShares[stIdx];
-      const dsireState = st.stateIncentive;
-
+      const stRef = stRefs[z[1]];
       const existing0 = z[7];
       const qualified = z[8];
       const remaining = qualified - existing0;
@@ -448,11 +340,8 @@
 
       if (remaining <= 0) {
         for (let m = 0; m < M; m++) {
-          const idx = baseOffset + m;
-          outInstalls[idx] = 0;
-          outLmi[idx] = 0;
-          outFed[idx] = 0;
-          outState[idx] = 0;
+          outInstalls[baseOffset + m] = 0;
+          outSpend[baseOffset + m] = 0;
         }
         continue;
       }
@@ -466,83 +355,47 @@
       const sav2 = z[22];
       const sav3 = z[23];
       const pov = z[13];
-
       const invQual = 1.0 / (qualified > 1 ? qualified : 1);
-      const util0 = existing0 * invQual;
-      const isDesert = util0 < 0.03;
-      const isSat = util0 > 0.09;
+      const initUtil = existing0 * invQual;
 
       for (let m = 0; m < M; m++) {
-        const lvl = levels[m];
-        let fedBase, stateBase;
-        if (coordMode === "uncoordinated_dsire") {
-          fedBase = lvl;
-          stateBase = dsireState;
-        } else if (coordMode === "standalone_state") {
-          fedBase = 0;
-          stateBase = lvl;
-        } else {
-          fedBase = Math.round(lvl * fmap);
-          stateBase = lvl - fedBase;
-        }
-
+        const reb = levels[m];
         let rem0 = r0Init, rem1 = r1Init, rem2 = r2Init, rem3 = r3Init;
-        let totNew = 0, lmiNew = 0, fSpend = 0, sSpend = 0;
+        let totNew = 0;
 
         for (let y = 0; y < 5; y++) {
-          let tMult = 1.0;
-          if (isSeedTaper) {
-            if (isDesert) tMult = SEED_DESERT_SCHED[y];
-            else if (isSat) tMult = SEED_SAT_SCHED[y];
-          }
-          const fedY = fedBase * tMult;
-          const stateY = stateBase * tMult;
           const curUtil = (existing0 + totNew) * invQual;
-
-          const a0 = rem0 > 0.01 ? rem0 * cohortAnnualAdoptionProbFast(sav0, pov, stRef, 0, fedY, stateY, y, curUtil, behId, vehicle, baseCost) : 0;
-          const a1 = rem1 > 0.01 ? rem1 * cohortAnnualAdoptionProbFast(sav1, pov, stRef, 1, fedY, stateY, y, curUtil, behId, vehicle, baseCost) : 0;
-          const a2 = rem2 > 0.01 ? rem2 * cohortAnnualAdoptionProbFast(sav2, pov, stRef, 2, fedY, stateY, y, curUtil, behId, vehicle, baseCost) : 0;
-          const a3 = rem3 > 0.01 ? rem3 * cohortAnnualAdoptionProbFast(sav3, pov, stRef, 3, fedY, stateY, y, curUtil, behId, vehicle, baseCost) : 0;
+          const a0 = rem0 > 0.01 ? rem0 * cohortAnnualProbFast(sav0, pov, stRef, 0, reb, reb, y, curUtil, initUtil, behId) : 0;
+          const a1 = rem1 > 0.01 ? rem1 * cohortAnnualProbFast(sav1, pov, stRef, 1, reb, reb, y, curUtil, initUtil, behId) : 0;
+          const a2 = rem2 > 0.01 ? rem2 * cohortAnnualProbFast(sav2, pov, stRef, 2, reb, reb, y, curUtil, initUtil, behId) : 0;
+          const a3 = rem3 > 0.01 ? rem3 * cohortAnnualProbFast(sav3, pov, stRef, 3, reb, reb, y, curUtil, initUtil, behId) : 0;
 
           rem0 -= a0;
           rem1 -= a1;
           rem2 -= a2;
           rem3 -= a3;
-
-          const yrAdd = a0 + a1 + a2 + a3;
-          totNew += yrAdd;
-          lmiNew += a0 + a1;
-
-          if (taxCreditCapActive) {
-            fSpend +=
-              a0 * (fedY < 350 ? fedY : 350) +
-              a1 * (fedY < 2650 ? fedY : 2650) +
-              a2 * (fedY < 7800 ? fedY : 7800) +
-              a3 * (fedY < 16000 ? fedY : 16000);
-          } else {
-            fSpend += yrAdd * fedY;
-          }
-          sSpend += yrAdd * stateY;
+          totNew += a0 + a1 + a2 + a3;
         }
 
         const idx = baseOffset + m;
         outInstalls[idx] = totNew;
-        outLmi[idx] = lmiNew;
-        outFed[idx] = fSpend;
-        outState[idx] = sSpend;
+        outSpend[idx] = totNew * reb;
       }
     }
   }
 
-  global.SunSightBehavior = {
+  global.SolarBehavior = {
+    BASE_SYSTEM_COST_USD,
+    COST_FLOOR_USD,
+    MIN_SAVINGS_USD,
+    MAX_ANNUAL_PROB,
+    MAX_REBATE_USD,
     BEHAVIOR_MODELS,
-    DELIVERY_VEHICLES,
+    BEHAVIOR_ORDER,
     COHORT_LABELS,
-    TAX_CAP_USD,
-    TARIFF_PV_DISCOUNT,
     getStateRefs,
-    effectiveSubsidy,
-    cohortAnnualAdoptionProb,
+    cohortAnnualProbFast,
+    cohortAnnualProb,
     simulateZip5Year,
     evaluateCandidateGrid
   };

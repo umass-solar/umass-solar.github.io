@@ -1,172 +1,125 @@
 /**
  * src/models/optimizer.js
  * -----------------------------------------------------------------------------
- * Dynamic Budget-Constrained Incentive Optimizer, Behavior-Robust (All-Model
- * Hedge) Solver, Standalone State/Utility & Federal-State Cost-Share Modes,
- * K-Tier Statutory Discretization, and Annual Re-Pricing Stress Tester.
+ * Dynamic Multi-Objective Solar Incentive Optimizer implementing Sections 4 & 5
+ * of the e-Energy '27 working draft:
+ *   - Stage 1: Cached 10,497-ZIP x 9-level Float32Array response surfaces
+ *   - Stage 2: Millisecond Lagrangian dual MCKP solver + Proposition 1 gap bound
+ *   - Stage 3: K-tier statutory bracket compression (K in {1, 3, 5, 9})
+ *   - Ex-Ante: Behavior-Robust schedule hedged across B1-B4 (theta = 0.55)
+ *   - Ex-Post: Closed-Loop Annual Re-Pricing (Algorithm 2) + spatial regret R
  */
 
 (function (global) {
   "use strict";
 
   const CANDIDATE_LEVELS = [0, 1250, 2500, 4000, 5250, 6750, 8250, 9750, 11250];
-  const ALL_BEH_IDS = ["B1", "B2", "B3", "B4", "B5"];
-
-  const COORDINATION_MODES = {
-    compact_fmap: {
-      id: "compact_fmap",
-      name: "Federal-State Cost-Share (Need-Based Match)",
-      shortName: "Fed-State Cost-Share",
-      desc: "Coordinated program where federal cost-share steps up (up to 90%) for lower-income, higher-carbon states while wealthier states co-fund more."
-    },
-    standalone_state: {
-      id: "standalone_state",
-      name: "Standalone State / Utility Program ($0 Federal)",
-      shortName: "Standalone State/Utility",
-      desc: "100% state or utility ratepayer-funded program with $0 federal residential tax credit (e.g., MA SMART, IL Shines, or utility rebate rider)."
-    },
-    equal_match: {
-      id: "equal_match",
-      name: "Uniform Federal-State Percentage Split",
-      shortName: "Uniform Fed-State Split",
-      desc: "Coordinated program applying the same federal/state funding percentage across all jurisdictions."
-    },
-    uncoordinated_dsire: {
-      id: "uncoordinated_dsire",
-      name: "Federal Only + Existing State Incentives",
-      shortName: "Fed + Existing State",
-      desc: "Federal subsidy layered onto static historical state DSIRE incentives without cost-share coordination."
-    }
-  };
+  const BEH_IDS = ["B1", "B2", "B3", "B4"];
+  const ROBUST_THETA = 0.55; // 55% average return + 45% worst-case protection
 
   const POLICY_PLANS = {
-    balanced_compact: {
-      id: "balanced_compact",
-      name: "Balanced: Affordability, Carbon & Equity",
-      shortName: "Balanced Targeted",
-      category: "Targeted Schedule",
+    balanced: {
+      id: "balanced",
+      name: "Balanced Targeted",
+      dropdownLabel: "Balanced Targeted (Recommended)",
+      category: "targeted",
       isDynamic: true,
       isRobust: false,
-      weights: { wCO: 85, wEG: 35, wIE: 80, wRE: 80, wCE: 75 },
-      tagline: "Recommended: Balances avoided carbon, lower-income access, and low windfall cost within a fixed budget."
+      weights: { wCO: 85, wEG: 35, wIE: 80, wRE: 80 },
+      tagline: "Co-optimizes avoided carbon, clean energy, and income/racial equity on a fixed budget."
     },
     behavior_robust: {
       id: "behavior_robust",
-      name: "Behavior-Robust (Hedged Across All 5 Models)",
-      shortName: "Behavior-Robust",
-      category: "Targeted Schedule",
+      name: "Behavior-Robust",
+      dropdownLabel: "Behavior-Robust (Hedged B1–B4)",
+      category: "targeted",
       isDynamic: true,
       isRobust: true,
-      weights: { wCO: 85, wEG: 35, wIE: 80, wRE: 80, wCE: 75 },
-      tagline: "Synthesizes a schedule that performs reliably across all 5 household behavior models when true post-2025 response is uncertain."
+      weights: { wCO: 85, wEG: 35, wIE: 80, wRE: 80 },
+      tagline: "Hedges spatial targeting across all four behavior models (55% mean + 45% worst-case)."
     },
     carbon_max: {
       id: "carbon_max",
-      name: "Carbon-Efficient Siting (Max CO2 Avoided/$)",
-      shortName: "Carbon-Efficient",
-      category: "Targeted Schedule",
+      name: "Carbon-Efficient",
+      dropdownLabel: "Carbon-Efficient (Max CO₂/$)",
+      category: "targeted",
       isDynamic: true,
       isRobust: false,
-      weights: { wCO: 100, wEG: 0, wIE: 0, wRE: 0, wCE: 85 },
-      tagline: "Concentrates rebates in higher-emissions grid regions with highest marginal carbon avoided per dollar."
+      weights: { wCO: 100, wEG: 0, wIE: 0, wRE: 0 },
+      tagline: "Concentrates rebates in high-emissions grids to maximize induced lifetime carbon offset."
     },
     equity_first: {
       id: "equity_first",
-      name: "Equitable Access (Low-Income & Underserved Priority)",
-      shortName: "Equitable Access",
-      category: "Targeted Schedule",
+      name: "Equitable Access",
+      dropdownLabel: "Equitable Access (LMI & Parity)",
+      category: "targeted",
       isDynamic: true,
       isRobust: false,
-      weights: { wCO: 25, wEG: 10, wIE: 100, wRE: 100, wCE: 65 },
-      tagline: "Prioritizes lower-income and historically underserved communities to close adoption gaps."
+      weights: { wCO: 15, wEG: 5, wIE: 100, wRE: 100 },
+      tagline: "Prioritizes lower-income and underserved neighborhoods to close solar adoption gaps."
     },
     energy_max: {
       id: "energy_max",
-      name: "Clean Power Max (Max Solar kWh/$)",
-      shortName: "Clean Power Max",
-      category: "Targeted Schedule",
+      name: "Clean Power Max",
+      dropdownLabel: "Clean Power Max (Max kWh/$)",
+      category: "targeted",
       isDynamic: true,
       isRobust: false,
-      weights: { wCO: 0, wEG: 100, wIE: 0, wRE: 0, wCE: 80 },
-      tagline: "Targets high-sunlight, price-responsive areas to maximize clean electricity per program dollar."
-    },
-    equal_budget_flat: {
-      id: "equal_budget_flat",
-      name: "Untargeted Flat Subsidy (Equal Budget)",
-      shortName: "Equal-Budget Flat",
-      category: "Untargeted Benchmark",
-      isDynamic: true,
-      isFlatBudgetMatched: true,
-      weights: { wCO: 25, wEG: 25, wIE: 25, wRE: 25, wCE: 25 },
-      tagline: "Spends the exact same fixed budget as an untargeted flat rebate across every eligible ZIP code."
-    },
-    status_quo_0: {
-      id: "status_quo_0",
-      name: "Post-2025 Status Quo ($0 New Federal)",
-      shortName: "Post-2025 Status Quo",
-      category: "Untargeted Benchmark",
-      isDynamic: false,
-      flatFedUsd: 0,
-      weights: { wCO: 0, wEG: 0, wIE: 0, wRE: 0, wCE: 100 },
-      tagline: "Post-2025 baseline after the 30% federal homeowner credit expired; only existing state programs remain."
-    },
-    paper3_flat_23: {
-      id: "paper3_flat_23",
-      name: "Moderate Flat Subsidy ($4,000 / ~23%)",
-      shortName: "Flat $4,000 (~23%)",
-      category: "Untargeted Benchmark",
-      isDynamic: false,
-      flatFedUsd: 4000,
-      weights: { wCO: 25, wEG: 25, wIE: 25, wRE: 25, wCE: 50 },
-      tagline: "Uniform $4,000 per-system subsidy benchmark (diminishing-returns inflection point in Sigrist et al. 2026)."
-    },
-    legacy_30: {
-      id: "legacy_30",
-      name: "Pre-2026 Legacy 30% Credit ($5,250 Flat)",
-      shortName: "Pre-2026 30% ($5,250)",
-      category: "Untargeted Benchmark",
-      isDynamic: false,
-      flatFedUsd: 5250,
-      weights: { wCO: 25, wEG: 25, wIE: 25, wRE: 25, wCE: 20 },
-      tagline: "Historical uniform 30% ($5,250) per-system subsidy across all ZIP codes."
+      weights: { wCO: 0, wEG: 100, wIE: 0, wRE: 0 },
+      tagline: "Targets high-sunlight, price-responsive neighborhoods for maximum clean electricity."
     },
     custom: {
       id: "custom",
-      name: "Custom Priority Mix",
-      shortName: "Custom Plan",
-      category: "Targeted Schedule",
+      name: "Custom Priorities",
+      dropdownLabel: "Custom Priority Weights",
+      category: "targeted",
       isDynamic: true,
       isRobust: false,
-      weights: { wCO: 70, wEG: 40, wIE: 70, wRE: 70, wCE: 70 },
-      tagline: "Analyst-configured priority weights under your chosen fixed budget and schedule rules."
+      weights: { wCO: 85, wEG: 35, wIE: 80, wRE: 80 },
+      tagline: "User-configured four-objective weights on your chosen fixed budget."
+    },
+    equal_budget_flat: {
+      id: "equal_budget_flat",
+      name: "Equal-Budget Flat",
+      dropdownLabel: "Equal-Budget Flat (Same Cap, K=1)",
+      category: "benchmark",
+      isDynamic: true,
+      isFlatBudgetMatched: true,
+      weights: { wCO: 25, wEG: 25, wIE: 25, wRE: 25 },
+      tagline: "Uniform flat rebate calibrated to spend the exact same fixed budget B across all ZIPs."
+    },
+    flat_4000: {
+      id: "flat_4000",
+      name: "Moderate Flat ($4,000)",
+      dropdownLabel: "Moderate Flat ($4,000 / 22.9%)",
+      category: "benchmark",
+      isDynamic: false,
+      flatUsd: 4000,
+      weights: { wCO: 25, wEG: 25, wIE: 25, wRE: 25 },
+      tagline: "Uniform $4,000 upfront rebate (diminishing-returns inflection point from prior work)."
+    },
+    legacy_30: {
+      id: "legacy_30",
+      name: "Legacy 30% ($5,250)",
+      dropdownLabel: "Legacy 30% Flat ($5,250)",
+      category: "benchmark",
+      isDynamic: false,
+      flatUsd: 5250,
+      weights: { wCO: 25, wEG: 25, wIE: 25, wRE: 25 },
+      tagline: "Uniform 30% ($5,250) upfront rebate nationwide, matching pre-2026 federal rate."
+    },
+    zero_subsidy: {
+      id: "zero_subsidy",
+      name: "Zero Subsidy ($0)",
+      dropdownLabel: "Zero Subsidy ($0 Counterfactual)",
+      category: "benchmark",
+      isDynamic: false,
+      flatUsd: 0,
+      weights: { wCO: 25, wEG: 25, wIE: 25, wRE: 25 },
+      tagline: "No-rebate counterfactual showing homes that adopt rooftop solar without support."
     }
   };
 
-  function computeStateFedShares(data, coordMode, baseFedShare) {
-    const base = typeof baseFedShare === "number" ? baseFedShare : 0.70;
-    const medNat = data.meta.nationalMedianZipIncome;
-    return data.states.map((st) => {
-      if (coordMode === "standalone_state") {
-        return 0.0;
-      }
-      if (coordMode === "uncoordinated_dsire") {
-        return 1.0;
-      }
-      if (coordMode === "equal_match") {
-        return Math.max(0.20, Math.min(0.95, base));
-      }
-      // compact_fmap: Need-based Federal-State cost-share
-      const incAdj = 0.11 * ((medNat - st.medianIncome) / 38000);
-      const fossilIndex = st.coalProp + 0.55 * st.gasProp;
-      const carbonAdj = 0.09 * (fossilIndex - 0.42);
-      return Math.max(0.48, Math.min(0.92, base + incAdj + carbonAdj));
-    });
-  }
-
-  /**
-   * Default realistic 5-year standalone state/utility budget ($ Millions) when a user switches
-   * to Standalone State/Utility mode for a single state (scaled to households & retail rates).
-   */
   function getDefaultStateBudgetM(data, stateIdx) {
     if (typeof stateIdx !== "number" || stateIdx < 0 || stateIdx >= data.states.length) return 350;
     const st = data.states[stateIdx];
@@ -179,72 +132,50 @@
     for (let i = 0; i < data.zips.length; i++) {
       if (data.zips[i][1] === stateIdx) hh += data.zips[i][9];
     }
-    // ~$155 per household over 5 years (~$2.60/mo), snapped cleanly
     const estM = Math.max(25, Math.min(1800, (hh * 155) / 1e6));
     return Math.round(estM / 10) * 10;
   }
 
-  // Multi-entry LRU cache (keeps up to 12 response surfaces so B1..B5 & Robust switches are < 3 ms)
-  const _gridCache = new Map();
-  const _zeroCache = new Map();
+  // Stage 1: Cached response surfaces keyed by behavior model (4 entries max)
+  const _surfaceCache = new Map();
 
-  function ensureCandidateGrid(data, stateFedShares, coordMode, simParams) {
-    const beh = global.SunSightBehavior;
-    const key = [
-      simParams.behaviorId,
-      simParams.vehicle,
-      coordMode,
-      (simParams.baseFedShare || 0.7).toFixed(2),
-      simParams.temporalMode,
-      simParams.deltaCostUsd || 0
-    ].join("|");
-
+  function ensureSurface(data, behId) {
+    if (_surfaceCache.has(behId)) {
+      return _surfaceCache.get(behId);
+    }
+    const beh = global.SolarBehavior;
     const Z = data.zips.length;
     const M = CANDIDATE_LEVELS.length;
+    const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const buffers = {
+      installs: new Float32Array(Z * M),
+      spend: new Float32Array(Z * M)
+    };
+    beh.evaluateCandidateGrid(data, CANDIDATE_LEVELS, behId, buffers);
 
-    let buffers = _gridCache.get(key);
-    if (!buffers) {
-      if (_gridCache.size >= 12) {
-        const oldestKey = _gridCache.keys().next().value;
-        _gridCache.delete(oldestKey);
-      }
-      buffers = {
-        installs: new Float32Array(Z * M),
-        lmiInstalls: new Float32Array(Z * M),
-        fedSpend: new Float32Array(Z * M),
-        stateSpend: new Float32Array(Z * M)
-      };
-      beh.evaluateCandidateGrid(data, CANDIDATE_LEVELS, stateFedShares, coordMode, simParams, buffers);
-      _gridCache.set(key, buffers);
+    const zeroBaselineInstalls = new Float32Array(Z);
+    for (let i = 0; i < Z; i++) {
+      zeroBaselineInstalls[i] = buffers.installs[i * M];
     }
 
-    const zeroKey = [simParams.behaviorId, simParams.vehicle, simParams.temporalMode, simParams.deltaCostUsd || 0].join("|");
-    let zeroBaselineInstalls = _zeroCache.get(zeroKey);
-    if (!zeroBaselineInstalls) {
-      zeroBaselineInstalls = new Float32Array(Z);
-      const stRefs = beh.getStateRefs(data.states);
-      for (let i = 0; i < Z; i++) {
-        const z = data.zips[i];
-        const sim0 = beh.simulateZip5Year(z, data.states[z[1]], 0, 0, simParams, stRefs[z[1]]);
-        zeroBaselineInstalls[i] = sim0.newInstalls;
-      }
-      _zeroCache.set(zeroKey, zeroBaselineInstalls);
-    }
-
-    return { buffers, zeroBaselineInstalls };
+    const surfaceMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+    const entry = { buffers, zeroBaselineInstalls, surfaceMs };
+    _surfaceCache.set(behId, entry);
+    return entry;
   }
 
-  // Objective factors cached for National (key = -1) and per-state standalone scope (key = stateIdx)
-  const _zipObjFactorCache = new Map();
+  // Region-normalized indicators (c_tilde, g_tilde, i_tilde, r_tilde) for National (-1) or State (stateIdx)
+  const _zipFactorCache = new Map();
+
   function getZipObjectiveFactors(data, scopeStateIdx) {
     const cacheKey = typeof scopeStateIdx === "number" && scopeStateIdx >= 0 ? scopeStateIdx : -1;
-    if (_zipObjFactorCache.has(cacheKey)) {
-      return _zipObjFactorCache.get(cacheKey);
+    if (_zipFactorCache.has(cacheKey)) {
+      return _zipFactorCache.get(cacheKey);
     }
 
     const zips = data.zips;
     const Z = zips.length;
-    const stThresh = global.SunSightObjectives.getStateEquityThresholds(data);
+    const stThresh = global.SolarObjectives.getStateEquityThresholds(data);
 
     let medInc = data.meta.nationalMedianZipIncome;
     let medBlack = data.meta.nationalMedianBlackProp;
@@ -298,265 +229,184 @@
     }
 
     const res = { co, eg, ie, re };
-    _zipObjFactorCache.set(cacheKey, res);
+    _zipFactorCache.set(cacheKey, res);
     return res;
   }
 
-  function assignZipDollar(fedSchedule, stateSchedule, i, stIdx, totUsd, coordMode, stateFedShares, data) {
-    if (coordMode === "uncoordinated_dsire") {
-      fedSchedule[i] = totUsd;
-      stateSchedule[i] = data.states[stIdx].stateIncentive;
-    } else if (coordMode === "standalone_state") {
-      fedSchedule[i] = 0;
-      stateSchedule[i] = totUsd;
-    } else {
-      fedSchedule[i] = Math.round(totUsd * stateFedShares[stIdx]);
-      stateSchedule[i] = totUsd - fedSchedule[i];
+  function computeZipScores(data, weights, scopeStateIdx) {
+    const factors = getZipObjectiveFactors(data, scopeStateIdx);
+    const Z = data.zips.length;
+    const wSum = Math.max(1e-6, (weights.wCO || 0) + (weights.wEG || 0) + (weights.wIE || 0) + (weights.wRE || 0));
+    const nCO = (weights.wCO || 0) / wSum;
+    const nEG = (weights.wEG || 0) / wSum;
+    const nIE = (weights.wIE || 0) / wSum;
+    const nRE = (weights.wRE || 0) / wSum;
+
+    const scores = new Float32Array(Z);
+    for (let i = 0; i < Z; i++) {
+      scores[i] =
+        nCO * factors.co[i] +
+        nEG * factors.eg[i] +
+        nIE * factors.ie[i] +
+        nRE * factors.re[i];
     }
+    return scores;
   }
 
   /**
-   * Solve optimal or benchmark ZIP-level incentive schedule.
-   * Supports both National scope and Single-State Standalone scope!
+   * Pure Section 4.2-4.3 MCKP Lagrangian Dual Solver + K-Tier Compressor.
+   * Returns schedule, tier summary, dual gap certificate, solve timing, and evaluation.
    */
   function solvePolicyPlan(data, config) {
-    const planDef = POLICY_PLANS[config.planId] || POLICY_PLANS.balanced_compact;
-    const coordMode = config.coordMode || "compact_fmap";
-    const baseFedShare = typeof config.baseFedShare === "number" ? config.baseFedShare : 0.70;
-    const stateFedShares = computeStateFedShares(data, coordMode, baseFedShare);
+    const planDef = POLICY_PLANS[config.planId] || POLICY_PLANS.balanced;
+    const behId = config.behaviorId || "B2";
+    const hasState = typeof config.filterStateIdx === "number" && config.filterStateIdx >= 0;
+    const scopeStateIdx = hasState ? config.filterStateIdx : -1;
 
-    const hasStateFilter = typeof config.filterStateIdx === "number" && config.filterStateIdx >= 0;
-    const isStateStandalone = hasStateFilter && coordMode === "standalone_state";
-
-    const simParams = {
-      behaviorId: config.behaviorId || "B2",
-      vehicle: config.vehicle || "pos_rebate",
-      temporalMode: config.temporalMode || "constant",
-      deltaCostUsd: config.deltaCostUsd || 0,
-      baseFedShare
-    };
-
-    const { buffers, zeroBaselineInstalls } = ensureCandidateGrid(data, stateFedShares, coordMode, simParams);
+    const { buffers, zeroBaselineInstalls } = ensureSurface(data, behId);
     const Z = data.zips.length;
     const M = CANDIDATE_LEVELS.length;
 
-    const fedSchedule = new Float32Array(Z);
-    const stateSchedule = new Float32Array(Z);
+    const rebateSchedule = new Float32Array(Z);
     const tierIndexPerZip = new Uint8Array(Z);
     let tierSummary = [];
+    let dualGapPct = 0;
+    let solveMs = 0;
 
-    // Helper: is ZIP i inside the optimization budget scope?
-    const inOptScope = (i) => !isStateStandalone || data.zips[i][1] === config.filterStateIdx;
+    const inScope = (i) => !hasState || data.zips[i][1] === scopeStateIdx;
     let scopeZipCount = 0;
     for (let i = 0; i < Z; i++) {
-      if (inOptScope(i)) scopeZipCount++;
+      if (inScope(i)) scopeZipCount++;
     }
 
-    // Case A: Fixed Statutory Benchmark Plans ($0 Status Quo, $4,000 Flat, $5,250 Legacy 30%)
+    const weights = config.weights || planDef.weights;
+    const targetBudgetUsd = hasState
+      ? Math.max(10, config.stateBudgetM || getDefaultStateBudgetM(data, scopeStateIdx)) * 1e6
+      : Math.max(1.0, config.budgetCapB || 15.2) * 1e9;
+
+    const tSolveStart = typeof performance !== "undefined" ? performance.now() : Date.now();
+
     if (!planDef.isDynamic) {
-      const flatNominal = planDef.flatFedUsd || 0;
+      // Fixed flat benchmarks: Zero ($0), Moderate Flat ($4,000), Legacy 30% ($5,250)
+      const flatUsd = planDef.flatUsd || 0;
       for (let i = 0; i < Z; i++) {
-        if (!inOptScope(i)) {
-          fedSchedule[i] = 0;
-          stateSchedule[i] = 0;
-          tierIndexPerZip[i] = 0;
-          continue;
-        }
-        const stIdx = data.zips[i][1];
-        const dsire = data.states[stIdx].stateIncentive;
-        if (flatNominal === 0) {
-          // Post-2025 Status Quo: existing state DSIRE incentive remains
-          fedSchedule[i] = 0;
-          stateSchedule[i] = dsire;
-        } else if (coordMode === "standalone_state") {
-          fedSchedule[i] = 0;
-          stateSchedule[i] = flatNominal;
-        } else if (coordMode === "uncoordinated_dsire") {
-          fedSchedule[i] = flatNominal;
-          stateSchedule[i] = dsire;
-        } else {
-          fedSchedule[i] = Math.round(flatNominal * stateFedShares[stIdx]);
-          stateSchedule[i] = flatNominal - fedSchedule[i];
-        }
-        tierIndexPerZip[i] = flatNominal > 0 || dsire > 0 ? 1 : 0;
+        if (!inScope(i)) continue;
+        rebateSchedule[i] = flatUsd;
+        tierIndexPerZip[i] = flatUsd > 0 ? 1 : 0;
       }
       tierSummary = [
         {
-          tier: 1,
-          label: flatNominal > 0 ? "Uniform Flat Rate" : "Existing State Programs Only ($0 Fed)",
-          nominalUsd: flatNominal,
+          tier: flatUsd > 0 ? 1 : 0,
+          label: flatUsd > 0 ? "Uniform Flat Rate" : "No Rebate ($0)",
+          nominalUsd: flatUsd,
           zipCount: scopeZipCount
         }
       ];
     } else {
-      // Case B: Budget-Constrained Plans (Targeted Multi-Objective, Behavior-Robust, or Equal-Budget Flat)
-      const w = config.weights || planDef.weights;
-      const wSum = Math.max(1e-6, (w.wCO || 0) + (w.wEG || 0) + (w.wIE || 0) + (w.wRE || 0));
-      const nCO = (w.wCO || 0) / wSum;
-      const nEG = (w.wEG || 0) / wSum;
-      const nIE = (w.wIE || 0) / wSum;
-      const nRE = (w.wRE || 0) / wSum;
-      const ceStrength = Math.max(0, Math.min(1, (w.wCE !== undefined ? w.wCE : 75) / 100));
-
-      const targetBudgetUsd = isStateStandalone
-        ? Math.max(5, config.stateBudgetM || getDefaultStateBudgetM(data, config.filterStateIdx)) * 1e6
-        : Math.max(0.5, config.budgetCapB || 15.2) * 1e9;
-
-      const effectiveTierCount = planDef.isFlatBudgetMatched
+      const effectiveK = planDef.isFlatBudgetMatched
         ? 1
         : config.tierCount !== undefined
         ? config.tierCount
         : 5;
 
       const instArr = buffers.installs;
-      const lmiArr = buffers.lmiInstalls;
-      const fedArr = buffers.fedSpend;
-      const stArr = buffers.stateSpend;
+      const spendArr = buffers.spend;
 
-      // Subcase B1: K = 1 (Untargeted Flat Subsidy calibrated to exact same fixed budget!)
-      if (effectiveTierCount === 1) {
+      if (effectiveK === 1) {
+        // Equal-Budget Flat (K = 1): calibrate single uniform rebate to hit budget B
         const levelSpends = new Float64Array(M);
         for (let m = 0; m < M; m++) {
           let sp = 0;
           for (let i = 0; i < Z; i++) {
-            if (!inOptScope(i)) continue;
-            const idx = i * M + m;
-            sp += fedArr[idx] + stArr[idx];
+            if (!inScope(i)) continue;
+            sp += spendArr[i * M + m];
           }
           levelSpends[m] = sp;
         }
-        let flatNominal = CANDIDATE_LEVELS[M - 1];
-        if (targetBudgetUsd <= levelSpends[0]) {
-          flatNominal = 0;
+        let flatUsd = CANDIDATE_LEVELS[M - 1];
+        if (targetBudgetUsd <= 0) {
+          flatUsd = 0;
         } else {
           for (let m = 1; m < M; m++) {
             if (levelSpends[m] >= targetBudgetUsd) {
               const frac = (targetBudgetUsd - levelSpends[m - 1]) / Math.max(1, levelSpends[m] - levelSpends[m - 1]);
-              flatNominal = Math.round((CANDIDATE_LEVELS[m - 1] + frac * (CANDIDATE_LEVELS[m] - CANDIDATE_LEVELS[m - 1])) / 50) * 50;
+              flatUsd = Math.round((CANDIDATE_LEVELS[m - 1] + frac * (CANDIDATE_LEVELS[m] - CANDIDATE_LEVELS[m - 1])) / 50) * 50;
               break;
             }
           }
         }
         for (let i = 0; i < Z; i++) {
-          if (!inOptScope(i)) {
-            fedSchedule[i] = 0;
-            stateSchedule[i] = 0;
-            tierIndexPerZip[i] = 0;
-            continue;
-          }
-          const stIdx = data.zips[i][1];
-          assignZipDollar(fedSchedule, stateSchedule, i, stIdx, flatNominal, coordMode, stateFedShares, data);
-          tierIndexPerZip[i] = flatNominal > 0 ? 1 : 0;
+          if (!inScope(i)) continue;
+          rebateSchedule[i] = flatUsd;
+          tierIndexPerZip[i] = flatUsd > 0 ? 1 : 0;
         }
         tierSummary = [
           {
-            tier: 1,
-            label: "Equal-Budget Flat Rate (Untargeted)",
-            nominalUsd: flatNominal,
+            tier: flatUsd > 0 ? 1 : 0,
+            label: "Equal-Budget Flat (K=1)",
+            nominalUsd: flatUsd,
             zipCount: scopeZipCount
           }
         ];
       } else {
-        // Subcase B2: Targeted Schedule (Single-Model Optimal OR Behavior-Robust Minimax/Ensemble Hedge)
-        const factors = getZipObjectiveFactors(data, isStateStandalone ? config.filterStateIdx : -1);
+        // Stage 2: Pure MCKP Value Surface V_{z,m} = Delta E^add_{z,m} * s_z (or Behavior-Robust V^rob)
+        const scores = computeZipScores(data, weights, scopeStateIdx);
         const valGrid = new Float32Array(Z * M);
-        const costGrid = new Float32Array(Z * M);
-        const levelPenalty = CANDIDATE_LEVELS.map((lvl) => 1.0 - 0.16 * ceStrength * Math.pow(lvl / 11250, 1.6));
-
-        let baseFixedSpend = 0;
+        const costGrid = spendArr;
 
         if (planDef.isRobust) {
-          // Behavior-Robust Synthesis: evaluate normalized societal return across ALL 5 models (B1..B5)
-          // and blend average return (55%) + worst-case model return (45%) so no single behavioral blind spot fails!
-          const modelGrids = ALL_BEH_IDS.map((bId) => {
-            const g = ensureCandidateGrid(data, stateFedShares, coordMode, { ...simParams, behaviorId: bId }).buffers;
-            // Compute total max incremental value scale under bId so all 5 models have equal voice
-            let totScale = 0;
+          // Section 5.2 Eq. (9): Behavior-Robust value surface across B1..B4
+          const modelSurfs = BEH_IDS.map((b) => {
+            const s = ensureSurface(data, b).buffers;
+            let nBar = 0;
             for (let i = 0; i < Z; i++) {
-              if (!inOptScope(i)) continue;
-              const bIdx = i * M;
-              totScale += Math.max(0, g.installs[bIdx + (M - 1)] - g.installs[bIdx]);
+              if (!inScope(i)) continue;
+              const base = i * M;
+              nBar += Math.max(0, s.installs[base + (M - 1)] - s.installs[base]);
             }
-            return { g, invScale: 1.0 / Math.max(1.0, totScale / 1000.0) };
+            return { s, invNBar: 1.0 / Math.max(1.0, nBar) };
           });
 
           for (let i = 0; i < Z; i++) {
-            const baseIdx = i * M;
-            if (!inOptScope(i)) continue;
-
-            const c0Active = fedArr[baseIdx] + stArr[baseIdx];
-            baseFixedSpend += c0Active;
-
-            const zipScoreMult =
-              nCO * factors.co[i] +
-              nEG * factors.eg[i] +
-              nIE * factors.ie[i] +
-              nRE * factors.re[i];
-
+            if (!inScope(i)) continue;
+            const base = i * M;
+            const sz = scores[i];
             for (let m = 1; m < M; m++) {
-              const idx = baseIdx + m;
-              let sumNormVal = 0;
-              let minNormVal = Infinity;
-
-              for (let k = 0; k < 5; k++) {
-                const { g, invScale } = modelGrids[k];
-                const n0 = g.installs[baseIdx];
-                const lmi0 = g.lmiInstalls[baseIdx];
-                const dN = Math.max(0, g.installs[idx] - n0);
-                const dLmi = Math.max(0, g.lmiInstalls[idx] - lmi0);
-                const lmiBonus = nIE * 0.65 * dLmi;
-                const infraLeak = n0 * CANDIDATE_LEVELS[m] * 0.000035 * ceStrength;
-                const rawV = Math.max(0, (dN * zipScoreMult + lmiBonus) * levelPenalty[m] - infraLeak) * invScale;
-                sumNormVal += rawV;
-                if (rawV < minNormVal) minNormVal = rawV;
+              const idx = base + m;
+              let sumNorm = 0;
+              let minNorm = Infinity;
+              for (let k = 0; k < 4; k++) {
+                const { s, invNBar } = modelSurfs[k];
+                const dN = Math.max(0, s.installs[idx] - s.installs[base]);
+                const vNorm = dN * sz * invNBar;
+                sumNorm += vNorm;
+                if (vNorm < minNorm) minNorm = vNorm;
               }
-
-              valGrid[idx] = 0.55 * (sumNormVal / 5.0) + 0.45 * minNormVal;
-              // Budget constraint calibrated to active planning view so budget cap holds cleanly
-              costGrid[idx] = Math.max(0, fedArr[idx] + stArr[idx] - c0Active);
+              valGrid[idx] = ROBUST_THETA * (sumNorm * 0.25) + (1.0 - ROBUST_THETA) * minNorm;
             }
           }
         } else {
-          // Standard single-model optimization
+          // Standard single-model MCKP objective: V_{z,m} = Delta E^add_{z,m} * s_z
           for (let i = 0; i < Z; i++) {
-            const baseIdx = i * M;
-            if (!inOptScope(i)) continue;
-
-            const n0 = instArr[baseIdx];
-            const lmi0 = lmiArr[baseIdx];
-            const c0 = fedArr[baseIdx] + stArr[baseIdx];
-            baseFixedSpend += c0;
-
-            const zipScoreMult =
-              nCO * factors.co[i] +
-              nEG * factors.eg[i] +
-              nIE * factors.ie[i] +
-              nRE * factors.re[i];
-
+            if (!inScope(i)) continue;
+            const base = i * M;
+            const n0 = instArr[base];
+            const sz = scores[i];
             for (let m = 1; m < M; m++) {
-              const idx = baseIdx + m;
+              const idx = base + m;
               const dN = Math.max(0, instArr[idx] - n0);
-              const dLmi = Math.max(0, lmiArr[idx] - lmi0);
-              const dCost = Math.max(0, fedArr[idx] + stArr[idx] - c0);
-              const lmiHouseholdBonus = nIE * 0.65 * dLmi;
-              const infraLeakCost = n0 * CANDIDATE_LEVELS[m] * 0.000035 * ceStrength;
-
-              valGrid[idx] = Math.max(0, (dN * zipScoreMult + lmiHouseholdBonus) * levelPenalty[m] - infraLeakCost);
-              costGrid[idx] = dCost;
+              valGrid[idx] = dN * sz;
             }
           }
         }
 
-        const incrementalBudget = Math.max(0, targetBudgetUsd - baseFixedSpend);
-        const chosenIdx = new Uint8Array(Z);
-
-        // Lagrangian shadow-price bisection
+        // Dual Bisection (Algorithm 1, Stage 2)
         let lo = 0.0;
-        let hi = 1e-5;
-        for (let expand = 0; expand < 16; expand++) {
+        let hi = 1e-9;
+        for (let expand = 0; expand < 26; expand++) {
           let sp = 0;
           for (let i = 0; i < Z; i++) {
-            if (!inOptScope(i)) continue;
+            if (!inScope(i)) continue;
             const b = i * M;
             let bestM = 0;
             let bestNet = 0;
@@ -569,7 +419,7 @@
             }
             sp += costGrid[b + bestM];
           }
-          if (sp <= incrementalBudget) break;
+          if (sp <= targetBudgetUsd) break;
           hi *= 4.0;
         }
 
@@ -577,7 +427,7 @@
           const mid = 0.5 * (lo + hi);
           let sp = 0;
           for (let i = 0; i < Z; i++) {
-            if (!inOptScope(i)) continue;
+            if (!inScope(i)) continue;
             const b = i * M;
             let bestM = 0;
             let bestNet = 0;
@@ -588,35 +438,60 @@
                 bestM = m;
               }
             }
-            chosenIdx[i] = bestM;
             sp += costGrid[b + bestM];
           }
-          if (sp > incrementalBudget) lo = mid;
+          if (sp > targetBudgetUsd) lo = mid;
           else hi = mid;
         }
 
-        // Discretize into K simple statutory tiers (e.g., K = 3 or K = 5) with guaranteed non-empty distinct brackets
-        if (effectiveTierCount > 1 && effectiveTierCount < M) {
-          const posTiers = effectiveTierCount - 1;
-          // Rank all positive-incentive ZIPs by (chosenIdx, marginal societal score) so quantile buckets are balanced
-          const posZips = [];
-          for (let i = 0; i < Z; i++) {
-            if (inOptScope(i) && chosenIdx[i] > 0) {
-              const b = i * M;
-              const m = chosenIdx[i];
-              const tieScore = valGrid[b + m] / Math.max(1.0, costGrid[b + m]);
-              posZips.push({ i, rawUsd: CANDIDATE_LEVELS[m], rankKey: m * 1e6 + Math.min(999999, tieScore * 1e7) });
+        // Recover highest-spend feasible dual allocation at lambda* = hi
+        const chosenIdx = new Uint8Array(Z);
+        let feasibleSpend = 0;
+        let feasibleVal = 0;
+        for (let i = 0; i < Z; i++) {
+          if (!inScope(i)) continue;
+          const b = i * M;
+          let bestM = 0;
+          let bestNet = 0;
+          for (let m = 1; m < M; m++) {
+            const net = valGrid[b + m] - hi * costGrid[b + m];
+            if (net > bestNet) {
+              bestNet = net;
+              bestM = m;
             }
           }
-          posZips.sort((a, b) => a.rankKey - b.rankKey);
+          chosenIdx[i] = bestM;
+          feasibleSpend += costGrid[b + bestM];
+          feasibleVal += valGrid[b + bestM];
+        }
+
+        // Proposition 1 certificate: V* - V(m_hat) <= lambda* (B - C_hat)
+        dualGapPct =
+          feasibleVal > 1e-12
+            ? Math.max(0, (hi * Math.max(0, targetBudgetUsd - feasibleSpend)) / feasibleVal) * 100.0
+            : 0;
+
+        // Stage 3: K-Tier Statutory Compression (K = 3 or K = 5)
+        if (effectiveK > 1 && effectiveK < M) {
+          const posTiers = effectiveK - 1;
+          const posZips = [];
+          for (let i = 0; i < Z; i++) {
+            if (inScope(i) && chosenIdx[i] > 0) {
+              const b = i * M;
+              const m = chosenIdx[i];
+              const ratio = valGrid[b + m] / Math.max(1.0, costGrid[b + m]);
+              posZips.push({ i, rawUsd: CANDIDATE_LEVELS[m], m, ratio });
+            }
+          }
+          posZips.sort((a, b) => (a.m !== b.m ? a.m - b.m : a.ratio - b.ratio));
 
           const assignedTier = new Uint8Array(Z);
-          const rawTierSums = new Float64Array(effectiveTierCount);
-          const rawTierCnts = new Int32Array(effectiveTierCount);
+          const rawTierSums = new Float64Array(effectiveK);
+          const rawTierCnts = new Int32Array(effectiveK);
 
-          for (let idxPos = 0; idxPos < posZips.length; idxPos++) {
-            const item = posZips[idxPos];
-            const t = Math.min(posTiers, 1 + Math.floor((idxPos * posTiers) / Math.max(1, posZips.length)));
+          for (let pos = 0; pos < posZips.length; pos++) {
+            const item = posZips[pos];
+            const t = Math.min(posTiers, 1 + Math.floor((pos * posTiers) / Math.max(1, posZips.length)));
             assignedTier[item.i] = t;
             rawTierSums[t] += item.rawUsd;
             rawTierCnts[t] += 1;
@@ -625,79 +500,65 @@
           const bracketDollars = [0];
           for (let t = 1; t <= posTiers; t++) {
             const meanUsd = rawTierCnts[t] > 0 ? rawTierSums[t] / rawTierCnts[t] : t * (9000 / posTiers);
-            bracketDollars.push(Math.max(bracketDollars[t - 1] + 600, meanUsd));
+            bracketDollars.push(Math.max(bracketDollars[t - 1] + 500, meanUsd));
           }
 
+          const tierDollarsForScale = (scale) => {
+            const arr = bracketDollars.map((d, idx) =>
+              idx === 0 ? 0 : Math.min(11200, Math.max(400, Math.round((d * scale) / 100) * 100))
+            );
+            for (let t = 2; t <= posTiers; t++) {
+              if (arr[t] <= arr[t - 1]) arr[t] = Math.min(11200, arr[t - 1] + 300);
+            }
+            for (let t = posTiers - 1; t >= 1; t--) {
+              if (arr[t] >= arr[t + 1]) arr[t] = Math.max(300, arr[t + 1] - 300);
+            }
+            return arr;
+          };
+
           const estimateBracketSpend = (scale) => {
+            const tUsd = tierDollarsForScale(scale);
             let sp = 0;
             for (let i = 0; i < Z; i++) {
-              if (!inOptScope(i)) continue;
+              if (!inScope(i)) continue;
               const t = assignedTier[i];
-              const usd = t === 0 ? 0 : Math.min(11250, Math.max(400, Math.round((bracketDollars[t] * scale) / 100) * 100));
+              if (t === 0) continue;
+              const usd = tUsd[t];
               const b = i * M;
-              if (usd <= 0) {
-                sp += fedArr[b] + stArr[b];
-              } else {
-                let mHi = M - 1;
-                for (let m = 1; m < M; m++) {
-                  if (CANDIDATE_LEVELS[m] >= usd) {
-                    mHi = m;
-                    break;
-                  }
+              let mHi = M - 1;
+              for (let m = 1; m < M; m++) {
+                if (CANDIDATE_LEVELS[m] >= usd) {
+                  mHi = m;
+                  break;
                 }
-                const mLo = mHi - 1;
-                const wFrac = (usd - CANDIDATE_LEVELS[mLo]) / (CANDIDATE_LEVELS[mHi] - CANDIDATE_LEVELS[mLo]);
-                const spLo = fedArr[b + mLo] + stArr[b + mLo];
-                const spHi = fedArr[b + mHi] + stArr[b + mHi];
-                sp += spLo + wFrac * (spHi - spLo);
               }
+              const mLo = mHi - 1;
+              const frac = (usd - CANDIDATE_LEVELS[mLo]) / (CANDIDATE_LEVELS[mHi] - CANDIDATE_LEVELS[mLo]);
+              sp += costGrid[b + mLo] + frac * (costGrid[b + mHi] - costGrid[b + mLo]);
             }
             return sp;
           };
 
-          let sLo = 0.15, sHi = 2.10;
+          let sLo = 0.15, sHi = 2.40;
           for (let it = 0; it < 16; it++) {
             const sMid = 0.5 * (sLo + sHi);
             if (estimateBracketSpend(sMid) > targetBudgetUsd) sHi = sMid;
             else sLo = sMid;
           }
-          const finalScale = 0.5 * (sLo + sHi);
-          const finalTierUsd = bracketDollars.map((d, idx) =>
-            idx === 0 ? 0 : Math.min(11200, Math.max(400, Math.round((d * finalScale) / 100) * 100))
-          );
-          // Guarantee strictly separated statutory tier amounts
-          for (let t = 2; t <= posTiers; t++) {
-            if (finalTierUsd[t] <= finalTierUsd[t - 1]) {
-              finalTierUsd[t] = Math.min(11400, finalTierUsd[t - 1] + 400);
-            }
-          }
-          for (let t = posTiers - 1; t >= 1; t--) {
-            if (finalTierUsd[t] >= finalTierUsd[t + 1]) {
-              finalTierUsd[t] = Math.max(300, finalTierUsd[t + 1] - 400);
-            }
-          }
+          const finalTierUsd = tierDollarsForScale(0.5 * (sLo + sHi));
 
-          const tierCounts = new Int32Array(effectiveTierCount);
+          const tierCounts = new Int32Array(effectiveK);
           const tierNames =
-            effectiveTierCount === 3
-              ? ["Tier 0 (None)", "Tier 1 (Standard)", "Tier 2 (Priority)"]
-              : effectiveTierCount === 5
-              ? ["Tier 0 (None)", "Tier 1 (Entry)", "Tier 2 (Standard)", "Tier 3 (High)", "Tier 4 (Top)"]
-              : Array.from({ length: effectiveTierCount }, (_, idx) => (idx === 0 ? "Tier 0 ($0)" : `Tier ${idx}`));
+            effectiveK === 3
+              ? ["Tier 0 · None", "Tier 1 · Standard", "Tier 2 · Priority"]
+              : ["Tier 0 · None", "Tier 1 · Entry", "Tier 2 · Standard", "Tier 3 · High", "Tier 4 · Top"];
 
           for (let i = 0; i < Z; i++) {
-            if (!inOptScope(i)) {
-              fedSchedule[i] = 0;
-              stateSchedule[i] = 0;
-              tierIndexPerZip[i] = 0;
-              continue;
-            }
+            if (!inScope(i)) continue;
             const t = assignedTier[i];
-            const totUsd = finalTierUsd[t];
-            const stIdx = data.zips[i][1];
             tierIndexPerZip[i] = t;
             tierCounts[t] += 1;
-            assignZipDollar(fedSchedule, stateSchedule, i, stIdx, totUsd, coordMode, stateFedShares, data);
+            rebateSchedule[i] = finalTierUsd[t];
           }
 
           tierSummary = finalTierUsd.map((usd, t) => ({
@@ -707,262 +568,400 @@
             zipCount: tierCounts[t]
           }));
         } else {
-          // Fine-Grained 9-Band Schedule
+          // Fine-grained 9-level schedule (K = 9)
           const levelCounts = new Int32Array(M);
           for (let i = 0; i < Z; i++) {
-            if (!inOptScope(i)) {
-              fedSchedule[i] = 0;
-              stateSchedule[i] = 0;
-              tierIndexPerZip[i] = 0;
-              continue;
-            }
+            if (!inScope(i)) continue;
             const m = chosenIdx[i];
-            const totUsd = CANDIDATE_LEVELS[m];
-            const stIdx = data.zips[i][1];
             tierIndexPerZip[i] = m;
             levelCounts[m] += 1;
-            assignZipDollar(fedSchedule, stateSchedule, i, stIdx, totUsd, coordMode, stateFedShares, data);
+            rebateSchedule[i] = CANDIDATE_LEVELS[m];
           }
           tierSummary = CANDIDATE_LEVELS.map((usd, m) => ({
             tier: m,
-            label: m === 0 ? "Band 0: Self-Sustaining ($0)" : `Band ${m}: $${usd.toLocaleString()}`,
+            label: m === 0 ? "Tier 0 · None" : `Band ${m}`,
             nominalUsd: usd,
             zipCount: levelCounts[m]
-          })).filter((row) => row.zipCount > 0);
+          })).filter((r) => r.zipCount > 0);
         }
       }
     }
 
-    const evaluation = global.SunSightObjectives.evaluatePolicySchedule(
+    solveMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - tSolveStart;
+
+    const evaluation = global.SolarObjectives.evaluateSchedule(
       data,
-      fedSchedule,
-      stateSchedule,
-      stateFedShares,
-      simParams,
+      rebateSchedule,
+      behId,
       zeroBaselineInstalls,
-      hasStateFilter ? config.filterStateIdx : null
+      hasState ? scopeStateIdx : null,
+      null
     );
 
     return {
       planDef,
-      coordMode,
-      isStateStandalone,
-      stateFedShares,
-      simParams,
-      fedSchedule,
-      stateSchedule,
+      behaviorId: behId,
+      weights: { ...weights },
+      tierCount: config.tierCount !== undefined ? config.tierCount : 5,
+      targetBudgetUsd,
+      isStateScope: hasState,
+      rebateSchedule,
       tierIndexPerZip,
       tierSummary,
       zeroBaselineInstalls,
+      dualGapPct,
+      solveMs,
       evaluation
     };
   }
 
   /**
-   * Cross-Behavior 5-Model Stress Test with Optional Annual Re-Pricing from Observed Uptake!
-   * Directly implements Sloan Research Question 3 & Aim 3:
-   *   - Evaluates the active schedule across all 5 behavioral models (B1..B5).
-   *   - When annualReprice = true (and the plan has a fixed budget target), observes Year-1
-   *     uptake under true model bId and re-scales Years 2-5 tier rates so total 5-year spend
-   *     stays protected within the fixed budget!
-   *   - Also reports lockedSpendUsd (what would happen WITHOUT annual re-pricing) to show budget protection.
+   * Fast surface-only oracle V*(b_true) at equal budget B (no full 5-yr re-simulation).
+   */
+  function solveOracleValueFast(data, bTrue, scores, targetBudgetUsd, filterStateIdx) {
+    const { buffers } = ensureSurface(data, bTrue);
+    const instArr = buffers.installs;
+    const costArr = buffers.spend;
+    const Z = data.zips.length;
+    const M = CANDIDATE_LEVELS.length;
+    const hasFilter = typeof filterStateIdx === "number" && filterStateIdx >= 0;
+
+    const valGrid = new Float32Array(Z * M);
+    for (let i = 0; i < Z; i++) {
+      if (hasFilter && data.zips[i][1] !== filterStateIdx) continue;
+      const b = i * M;
+      const n0 = instArr[b];
+      const sz = scores[i];
+      for (let m = 1; m < M; m++) {
+        valGrid[b + m] = Math.max(0, instArr[b + m] - n0) * sz;
+      }
+    }
+
+    let lo = 0.0, hi = 1e-9;
+    for (let e = 0; e < 26; e++) {
+      let sp = 0;
+      for (let i = 0; i < Z; i++) {
+        if (hasFilter && data.zips[i][1] !== filterStateIdx) continue;
+        const b = i * M;
+        let bestM = 0, bestNet = 0;
+        for (let m = 1; m < M; m++) {
+          const net = valGrid[b + m] - hi * costArr[b + m];
+          if (net > bestNet) { bestNet = net; bestM = m; }
+        }
+        sp += costArr[b + bestM];
+      }
+      if (sp <= targetBudgetUsd) break;
+      hi *= 4.0;
+    }
+
+    for (let it = 0; it < 20; it++) {
+      const mid = 0.5 * (lo + hi);
+      let sp = 0;
+      for (let i = 0; i < Z; i++) {
+        if (hasFilter && data.zips[i][1] !== filterStateIdx) continue;
+        const b = i * M;
+        let bestM = 0, bestNet = 0;
+        for (let m = 1; m < M; m++) {
+          const net = valGrid[b + m] - mid * costArr[b + m];
+          if (net > bestNet) { bestNet = net; bestM = m; }
+        }
+        sp += costArr[b + bestM];
+      }
+      if (sp > targetBudgetUsd) lo = mid;
+      else hi = mid;
+    }
+
+    let vStar = 0;
+    for (let i = 0; i < Z; i++) {
+      if (hasFilter && data.zips[i][1] !== filterStateIdx) continue;
+      const b = i * M;
+      let bestM = 0, bestNet = 0;
+      for (let m = 1; m < M; m++) {
+        const net = valGrid[b + m] - hi * costArr[b + m];
+        if (net > bestNet) { bestNet = net; bestM = m; }
+      }
+      vStar += valGrid[b + bestM];
+    }
+    return vStar;
+  }
+
+  function computeObjectiveValue(data, zipAdditionalInstalls, scores, filterStateIdx) {
+    const hasFilter = typeof filterStateIdx === "number" && filterStateIdx >= 0;
+    const zips = data.zips;
+    let sum = 0;
+    for (let i = 0; i < zips.length; i++) {
+      if (hasFilter && zips[i][1] !== filterStateIdx) continue;
+      sum += zipAdditionalInstalls[i] * scores[i];
+    }
+    return sum;
+  }
+
+  /**
+   * Algorithm 2: Closed-Loop Annual Re-Pricing Under Uncertain Behavior (Section 5.3).
+   * Observes realized uptake at the end of EVERY year t = 0..3 under b_true,
+   * updates damped level correction alpha_{t+1}, and bisects tier multiplier r_{t+1}
+   * (with ramp bound |r_{t+1} - r_t| <= 0.75) so forecast remaining spend matches B_rem.
+   */
+  function simulateClosedLoopMultipliers(data, baseSchedule, bPlan, bTrue, targetBudgetUsd, filterStateIdx) {
+    const beh = global.SolarBehavior;
+    const zips = data.zips;
+    const stRefs = beh.getStateRefs(data.states);
+    const Z = zips.length;
+    const hasFilter = typeof filterStateIdx === "number" && filterStateIdx >= 0;
+
+    // Collect indices of active in-scope ZIPs with positive base rebate
+    const activeZips = [];
+    for (let i = 0; i < Z; i++) {
+      if (hasFilter && zips[i][1] !== filterStateIdx) continue;
+      if (baseSchedule[i] > 0) activeZips.push(i);
+    }
+    const A = activeZips.length;
+    if (A === 0) return [1.0, 1.0, 1.0, 1.0, 1.0];
+
+    const rem0 = new Float32Array(A);
+    const rem1 = new Float32Array(A);
+    const rem2 = new Float32Array(A);
+    const rem3 = new Float32Array(A);
+    const cumInst = new Float32Array(A);
+
+    for (let k = 0; k < A; k++) {
+      const z = zips[activeZips[k]];
+      const rem = Math.max(0, z[8] - z[7]);
+      rem0[k] = rem * z[16];
+      rem1[k] = rem * z[17];
+      rem2[k] = rem * z[18];
+      rem3[k] = rem * z[19];
+    }
+
+    // Deterministic stratified stride only inside the inner forecast bisection for <20ms speed
+    const forecastStride = A > 1400 ? 4 : 1;
+    const mults = [1.0, 1.0, 1.0, 1.0, 1.0];
+    let bRem = targetBudgetUsd;
+    const RAMP_BOUND = 0.20; // |r_{t+1} - r_t| <= Delta_r (mutes B4 timing swings while tracking B3 waves)
+    let rT = 1.0;
+    let prevR = 1.0;
+    let alpha = 1.0;
+
+    for (let y = 0; y < 5; y++) {
+      mults[y] = rT;
+      let obsInst = 0;
+      let predInst = 0;
+      let yrSpend = 0;
+
+      // Realized year-y step across 100% of active ZIPs under true behavior bTrue
+      for (let k = 0; k < A; k++) {
+        const i = activeZips[k];
+        const z = zips[i];
+        const stRef = stRefs[z[1]];
+        const invQ = 1.0 / (z[8] > 1 ? z[8] : 1);
+        const initUtil = z[7] * invQ;
+        const reb = Math.min(beh.MAX_REBATE_USD, Math.max(0, baseSchedule[i] * rT));
+        const prevReb = Math.min(beh.MAX_REBATE_USD, Math.max(0, baseSchedule[i] * prevR));
+        const u = (z[7] + cumInst[k]) * invQ;
+        const pov = z[13];
+
+        const a0 = rem0[k] > 0.01 ? rem0[k] * beh.cohortAnnualProbFast(z[20], pov, stRef, 0, reb, prevReb, y, u, initUtil, bTrue) : 0;
+        const a1 = rem1[k] > 0.01 ? rem1[k] * beh.cohortAnnualProbFast(z[21], pov, stRef, 1, reb, prevReb, y, u, initUtil, bTrue) : 0;
+        const a2 = rem2[k] > 0.01 ? rem2[k] * beh.cohortAnnualProbFast(z[22], pov, stRef, 2, reb, prevReb, y, u, initUtil, bTrue) : 0;
+        const a3 = rem3[k] > 0.01 ? rem3[k] * beh.cohortAnnualProbFast(z[23], pov, stRef, 3, reb, prevReb, y, u, initUtil, bTrue) : 0;
+        const aTot = a0 + a1 + a2 + a3;
+
+        if (y < 4) {
+          const f0 = rem0[k] > 0.01 ? rem0[k] * beh.cohortAnnualProbFast(z[20], pov, stRef, 0, reb, prevReb, y, u, initUtil, bPlan) : 0;
+          const f1 = rem1[k] > 0.01 ? rem1[k] * beh.cohortAnnualProbFast(z[21], pov, stRef, 1, reb, prevReb, y, u, initUtil, bPlan) : 0;
+          const f2 = rem2[k] > 0.01 ? rem2[k] * beh.cohortAnnualProbFast(z[22], pov, stRef, 2, reb, prevReb, y, u, initUtil, bPlan) : 0;
+          const f3 = rem3[k] > 0.01 ? rem3[k] * beh.cohortAnnualProbFast(z[23], pov, stRef, 3, reb, prevReb, y, u, initUtil, bPlan) : 0;
+          predInst += f0 + f1 + f2 + f3;
+          obsInst += aTot;
+        }
+
+        rem0[k] -= a0;
+        rem1[k] -= a1;
+        rem2[k] -= a2;
+        rem3[k] -= a3;
+        cumInst[k] += aTot;
+        yrSpend += aTot * reb;
+      }
+
+      bRem = Math.max(0, bRem - yrSpend);
+      prevR = rT;
+
+      if (y < 4) {
+        if (bRem <= 1e-3) {
+          rT = 0.0;
+          continue;
+        }
+        const rawRatio = predInst > 1.0 ? obsInst / predInst : 1.0;
+        // Damped level correction (protects against noise & step-driven overreaction)
+        alpha = Math.max(0.35, Math.min(3.00, 0.40 * alpha + 0.60 * rawRatio));
+
+        const forecastRemainingSpend = (rCand) => {
+          let sp = 0;
+          for (let k = 0; k < A; k += forecastStride) {
+            const i = activeZips[k];
+            const z = zips[i];
+            const stRef = stRefs[z[1]];
+            const invQ = 1.0 / (z[8] > 1 ? z[8] : 1);
+            const initUtil = z[7] * invQ;
+            const pov = z[13];
+            const reb = Math.min(beh.MAX_REBATE_USD, Math.max(0, baseSchedule[i] * rCand));
+            let fPrevReb = Math.min(beh.MAX_REBATE_USD, Math.max(0, baseSchedule[i] * prevR));
+            let q0 = rem0[k], q1 = rem1[k], q2 = rem2[k], q3 = rem3[k];
+            let c = cumInst[k];
+            for (let yy = y + 1; yy < 5; yy++) {
+              const u = (z[7] + c) * invQ;
+              const p0 = Math.min(beh.MAX_ANNUAL_PROB, alpha * beh.cohortAnnualProbFast(z[20], pov, stRef, 0, reb, fPrevReb, yy, u, initUtil, bPlan));
+              const p1 = Math.min(beh.MAX_ANNUAL_PROB, alpha * beh.cohortAnnualProbFast(z[21], pov, stRef, 1, reb, fPrevReb, yy, u, initUtil, bPlan));
+              const p2 = Math.min(beh.MAX_ANNUAL_PROB, alpha * beh.cohortAnnualProbFast(z[22], pov, stRef, 2, reb, fPrevReb, yy, u, initUtil, bPlan));
+              const p3 = Math.min(beh.MAX_ANNUAL_PROB, alpha * beh.cohortAnnualProbFast(z[23], pov, stRef, 3, reb, fPrevReb, yy, u, initUtil, bPlan));
+              fPrevReb = reb;
+              const d0 = q0 * p0, d1 = q1 * p1, d2 = q2 * p2, d3 = q3 * p3;
+              q0 -= d0; q1 -= d1; q2 -= d2; q3 -= d3;
+              const dt = d0 + d1 + d2 + d3;
+              c += dt;
+              sp += dt * reb;
+            }
+          }
+          return sp * forecastStride;
+        };
+
+        let rLo = Math.max(0.15, rT - RAMP_BOUND);
+        let rHi = Math.min(2.10, rT + RAMP_BOUND);
+        for (let it = 0; it < 12; it++) {
+          const mid = 0.5 * (rLo + rHi);
+          if (forecastRemainingSpend(mid) > bRem) rHi = mid;
+          else rLo = mid;
+        }
+        rT = Math.max(0.15, Math.min(2.10, 0.5 * (rLo + rHi)));
+      }
+    }
+
+    return mults;
+  }
+
+  /**
+   * Cross-Behavior 4-Model Stress Test (Section 5):
+   * Evaluates active schedule across B1-B4 (both Locked and Closed-Loop Re-Priced)
+   * and computes Spatial Targeting Regret R(I, b_true) against each model's oracle.
    */
   function stressTestAcrossBehaviors(data, policyResult, filterStateIdx, annualReprice) {
-    const behMod = global.SunSightBehavior;
-    const obj = global.SunSightObjectives;
+    const behMod = global.SolarBehavior;
+    const objMod = global.SolarObjectives;
     const hasFilter = typeof filterStateIdx === "number" && filterStateIdx >= 0;
+    const scopeStateIdx = hasFilter ? filterStateIdx : -1;
     const targetBudgetUsd = policyResult.evaluation.totalSpendUsd;
     const canReprice = Boolean(annualReprice) && policyResult.planDef.isDynamic && targetBudgetUsd > 1e6;
 
-    return ALL_BEH_IDS.map((bId) => {
-      const baseTestParams = {
-        behaviorId: bId,
-        vehicle: policyResult.simParams.vehicle,
-        temporalMode: policyResult.simParams.temporalMode,
-        deltaCostUsd: policyResult.simParams.deltaCostUsd,
-        baseFedShare: policyResult.simParams.baseFedShare
-      };
+    const scores = computeZipScores(data, policyResult.weights, scopeStateIdx);
 
-      const { buffers, zeroBaselineInstalls } = ensureCandidateGrid(
-        data,
-        policyResult.stateFedShares,
-        policyResult.coordMode,
-        baseTestParams
-      );
+    return BEH_IDS.map((bTrue) => {
+      const { zeroBaselineInstalls } = ensureSurface(data, bTrue);
 
-      // 1. Evaluate locked 5-year schedule (no annual adjustment)
-      const lockedEv = obj.evaluatePolicySchedule(
+      // 1. Locked 5-year evaluation (no annual adjustment)
+      const lockedEv = objMod.evaluateSchedule(
         data,
-        policyResult.fedSchedule,
-        policyResult.stateSchedule,
-        policyResult.stateFedShares,
-        baseTestParams,
+        policyResult.rebateSchedule,
+        bTrue,
         zeroBaselineInstalls,
-        hasFilter ? filterStateIdx : null
+        hasFilter ? scopeStateIdx : null,
+        null
       );
 
-      if (!canReprice || bId === policyResult.simParams.behaviorId) {
-        return {
-          behaviorId: bId,
-          shortName: behMod.BEHAVIOR_MODELS[bId].shortName,
-          analystLabel: behMod.BEHAVIOR_MODELS[bId].analystLabel,
-          badge: behMod.BEHAVIOR_MODELS[bId].badge,
-          isAssumedModel: bId === policyResult.simParams.behaviorId,
-          repriceFactorY2to5: 1.0,
-          lockedSpendB: lockedEv.totalSpendB,
-          lockedSpendM: lockedEv.totalSpendM,
-          newInstalls: lockedEv.newInstalls,
-          additionalInstalls: lockedEv.additionalInstalls,
-          additionalityPct: lockedEv.additionalityPct,
-          windfallDollarPct: lockedEv.windfallDollarPct,
-          costPerAddedInstallUsd: lockedEv.costPerAddedInstallUsd,
-          ratepayerBillMonthlyUsd: lockedEv.ratepayerBillMonthlyUsd,
-          lifetimeCo2Mt: lockedEv.lifetimeCo2Mt,
-          additionalLifetimeCo2Mt: lockedEv.additionalLifetimeCo2Mt,
-          netCostPerAddTonUsd: lockedEv.netCostPerAddTonUsd,
-          incomeParityPct: lockedEv.incomeParityPct,
-          racialParityPct: lockedEv.racialParityPct,
-          lmiHouseholdSharePct: lockedEv.lmiHouseholdSharePct,
-          totalSpendB: lockedEv.totalSpendB,
-          totalSpendM: lockedEv.totalSpendM
-        };
+      let activeEv = lockedEv;
+      let mults = [1.0, 1.0, 1.0, 1.0, 1.0];
+
+      if (canReprice && bTrue !== policyResult.behaviorId) {
+        mults = simulateClosedLoopMultipliers(
+          data,
+          policyResult.rebateSchedule,
+          policyResult.behaviorId,
+          bTrue,
+          targetBudgetUsd,
+          filterStateIdx
+        );
+        activeEv = objMod.evaluateSchedule(
+          data,
+          policyResult.rebateSchedule,
+          bTrue,
+          zeroBaselineInstalls,
+          hasFilter ? scopeStateIdx : null,
+          mults
+        );
       }
 
-      // 2. Annual Re-Pricing from Observed Year-1 Uptake:
-      // Year 1 spends lockedEv.yearlySpendB[0] * 1e9; Years 2-5 re-scale tiers by factor r in [0.15, 2.50]
-      // to target remaining budget = max(0, targetBudgetUsd - y1SpendUsd).
-      const y1SpendUsd = lockedEv.yearlySpendB[0] * 1e9;
-      const remBudgetUsd = Math.max(0, targetBudgetUsd - y1SpendUsd);
-      const lockedY2to5SpendUsd = Math.max(1.0, lockedEv.totalSpendUsd - y1SpendUsd);
-
-      // Fast candidate-grid interpolation over Years 2-5 (~0.80 of 5-yr buffer spend) + 1 exact refinement step
-      const fedArr = buffers.fedSpend;
-      const stArr = buffers.stateSpend;
-      const Z = data.zips.length;
-      const M = CANDIDATE_LEVELS.length;
-
-      const estY2to5Spend = (scale) => {
-        let sp5 = 0;
-        for (let i = 0; i < Z; i++) {
-          if (hasFilter && data.zips[i][1] !== filterStateIdx) continue;
-          const baseNom =
-            policyResult.coordMode === "uncoordinated_dsire"
-              ? policyResult.fedSchedule[i]
-              : policyResult.fedSchedule[i] + policyResult.stateSchedule[i];
-          const usd = Math.min(11250, baseNom * scale);
-          const b = i * M;
-          if (usd <= 0) {
-            sp5 += fedArr[b] + stArr[b];
-          } else {
-            let mHi = M - 1;
-            for (let m = 1; m < M; m++) {
-              if (CANDIDATE_LEVELS[m] >= usd) {
-                mHi = m;
-                break;
-              }
-            }
-            const mLo = mHi - 1;
-            const wFrac = (usd - CANDIDATE_LEVELS[mLo]) / (CANDIDATE_LEVELS[mHi] - CANDIDATE_LEVELS[mLo]);
-            const spLo = fedArr[b + mLo] + stArr[b + mLo];
-            const spHi = fedArr[b + mHi] + stArr[b + mHi];
-            sp5 += spLo + wFrac * (spHi - spLo);
-          }
-        }
-        // Years 2-5 account for ~81% of 5-year buffer spend
-        return sp5 * (lockedY2to5SpendUsd / Math.max(1.0, lockedEv.totalSpendUsd));
-      };
-
-      let rLo = 0.12, rHi = 2.60;
-      for (let it = 0; it < 12; it++) {
-        const rMid = 0.5 * (rLo + rHi);
-        if (estY2to5Spend(rMid) > remBudgetUsd) rHi = rMid;
-        else rLo = rMid;
+      // 2. Oracle V*(b_true) at the exact same realized spend (Eq. 8 spatial targeting regret)
+      let regretPct = 0.0;
+      if (policyResult.planDef.isDynamic && activeEv.totalSpendUsd > 1e6) {
+        const oracleVal = solveOracleValueFast(
+          data,
+          bTrue,
+          scores,
+          activeEv.totalSpendUsd,
+          hasFilter ? scopeStateIdx : null
+        );
+        const realizedVal = computeObjectiveValue(data, activeEv.zipAdditionalInstalls, scores, filterStateIdx);
+        regretPct =
+          oracleVal > 1e-6
+            ? Math.max(0.0, Math.min(100.0, ((oracleVal - realizedVal) / oracleVal) * 100.0))
+            : 0.0;
       }
-      const rStar = Math.max(0.15, Math.min(2.50, 0.5 * (rLo + rHi)));
-
-      const repricedParams = {
-        ...baseTestParams,
-        annualMultipliers: [1.0, rStar, rStar, rStar, rStar]
-      };
-      const ev = obj.evaluatePolicySchedule(
-        data,
-        policyResult.fedSchedule,
-        policyResult.stateSchedule,
-        policyResult.stateFedShares,
-        repricedParams,
-        zeroBaselineInstalls,
-        hasFilter ? filterStateIdx : null
-      );
 
       return {
-        behaviorId: bId,
-        shortName: behMod.BEHAVIOR_MODELS[bId].shortName,
-        analystLabel: behMod.BEHAVIOR_MODELS[bId].analystLabel,
-        badge: behMod.BEHAVIOR_MODELS[bId].badge,
-        isAssumedModel: false,
-        repriceFactorY2to5: rStar,
+        behaviorId: bTrue,
+        shortName: behMod.BEHAVIOR_MODELS[bTrue].shortName,
+        label: behMod.BEHAVIOR_MODELS[bTrue].label,
+        citation: behMod.BEHAVIOR_MODELS[bTrue].citation,
+        isPlanningModel: bTrue === policyResult.behaviorId,
+        annualMultipliers: mults,
+        lockedSpendUsd: lockedEv.totalSpendUsd,
         lockedSpendB: lockedEv.totalSpendB,
         lockedSpendM: lockedEv.totalSpendM,
-        newInstalls: ev.newInstalls,
-        additionalInstalls: ev.additionalInstalls,
-        additionalityPct: ev.additionalityPct,
-        windfallDollarPct: ev.windfallDollarPct,
-        costPerAddedInstallUsd: ev.costPerAddedInstallUsd,
-        ratepayerBillMonthlyUsd: ev.ratepayerBillMonthlyUsd,
-        lifetimeCo2Mt: ev.lifetimeCo2Mt,
-        additionalLifetimeCo2Mt: ev.additionalLifetimeCo2Mt,
-        netCostPerAddTonUsd: ev.netCostPerAddTonUsd,
-        incomeParityPct: ev.incomeParityPct,
-        racialParityPct: ev.racialParityPct,
-        lmiHouseholdSharePct: ev.lmiHouseholdSharePct,
-        totalSpendB: ev.totalSpendB,
-        totalSpendM: ev.totalSpendM
+        totalSpendUsd: activeEv.totalSpendUsd,
+        totalSpendB: activeEv.totalSpendB,
+        totalSpendM: activeEv.totalSpendM,
+        newInstalls: activeEv.newInstalls,
+        additionalInstalls: activeEv.additionalInstalls,
+        costPerAddedInstallUsd: activeEv.costPerAddedInstallUsd,
+        windfallDollarPct: activeEv.windfallDollarPct,
+        lmiSpendSharePct: activeEv.lmiSpendSharePct,
+        additionalLifetimeCo2Mt: activeEv.additionalLifetimeCo2Mt,
+        netCostPerAddTonUsd: activeEv.netCostPerAddTonUsd,
+        incomeParityPct: activeEv.incomeParityPct,
+        racialParityPct: activeEv.racialParityPct,
+        regretPct
       };
     });
   }
 
-  // Cache canonical benchmark evaluations so dragging custom weights is <25ms and switching tabs is instant
+  // Canonical benchmark cache for fast Pareto frontier updates
   const _canonicalCache = new Map();
 
   function solveCanonicalPlan(data, baseConfig, pid) {
-    const pDef = POLICY_PLANS[pid] || POLICY_PLANS.balanced_compact;
-    const isStatutoryFixed = !pDef.isDynamic;
-    const effectiveCoord =
-      isStatutoryFixed && baseConfig.coordMode !== "standalone_state"
-        ? "uncoordinated_dsire"
-        : baseConfig.coordMode;
-
+    const pDef = POLICY_PLANS[pid] || POLICY_PLANS.balanced;
+    const isFixed = !pDef.isDynamic;
     const hasState = typeof baseConfig.filterStateIdx === "number" && baseConfig.filterStateIdx >= 0;
-    const isStateStandalone = hasState && effectiveCoord === "standalone_state";
-    const budgetKey = isStatutoryFixed
+    const budgetKey = isFixed
       ? "fixed"
-      : isStateStandalone
-      ? `M${(baseConfig.stateBudgetM || 350).toFixed(0)}`
+      : hasState
+      ? `M${(baseConfig.stateBudgetM || 420).toFixed(0)}`
       : `B${(baseConfig.budgetCapB || 15.2).toFixed(2)}`;
 
     const key = [
       pid,
       baseConfig.behaviorId || "B2",
-      baseConfig.vehicle || "pos_rebate",
-      effectiveCoord,
-      (baseConfig.baseFedShare || 0.7).toFixed(2),
-      pDef.isFlatBudgetMatched || isStatutoryFixed ? 1 : baseConfig.tierCount ?? 5,
-      baseConfig.temporalMode || "constant",
-      baseConfig.deltaCostUsd || 0,
-      hasState ? baseConfig.filterStateIdx : "ALL",
+      pDef.isFlatBudgetMatched || isFixed ? 1 : baseConfig.tierCount ?? 5,
+      hasState ? baseConfig.filterStateIdx : "US",
       budgetKey
     ].join("|");
 
-    if (_canonicalCache.has(key)) {
-      return _canonicalCache.get(key);
-    }
-    if (_canonicalCache.size >= 45) {
+    if (_canonicalCache.has(key)) return _canonicalCache.get(key);
+    if (_canonicalCache.size >= 48) {
       _canonicalCache.delete(_canonicalCache.keys().next().value);
     }
+
     const res = solvePolicyPlan(data, {
       ...baseConfig,
       planId: pid,
-      coordMode: effectiveCoord,
       weights: pDef.weights
     });
     _canonicalCache.set(key, res);
@@ -970,31 +969,30 @@
   }
 
   function computeBenchmarkSuite(data, baseConfig) {
-    const suiteIds = [
-      "status_quo_0",
+    const ids = [
+      "zero_subsidy",
       "equal_budget_flat",
-      "paper3_flat_23",
+      "flat_4000",
       "legacy_30",
-      "carbon_max",
       "energy_max",
+      "carbon_max",
       "equity_first",
-      "balanced_compact",
-      "behavior_robust"
+      "behavior_robust",
+      "balanced"
     ];
     const results = {};
-    for (let i = 0; i < suiteIds.length; i++) {
-      const pid = suiteIds[i];
-      results[pid] = solveCanonicalPlan(data, baseConfig, pid);
+    for (let i = 0; i < ids.length; i++) {
+      results[ids[i]] = solveCanonicalPlan(data, baseConfig, ids[i]);
     }
     return results;
   }
 
-  global.SunSightOptimizer = {
+  global.SolarOptimizer = {
     CANDIDATE_LEVELS,
-    COORDINATION_MODES,
+    BEH_IDS,
     POLICY_PLANS,
-    computeStateFedShares,
     getDefaultStateBudgetM,
+    ensureSurface,
     solvePolicyPlan,
     solveCanonicalPlan,
     stressTestAcrossBehaviors,

@@ -1,16 +1,14 @@
 /**
  * src/ui/app.js
  * -----------------------------------------------------------------------------
- * Application controller for the Solar Incentive Policy Planner.
- * Connects the 10,497-ZIP simulation, optimization, ratepayer-accounting, and
- * annual re-pricing models to an intuitive interface built for utility, state,
- * and federal policy analysts.
+ * Reactive application controller for the simplified Solar Incentive Policy
+ * Planner (strictly aligned with the e-Energy '27 working draft scope).
  */
 
 (function (global) {
   "use strict";
 
-  function fmtMoneyAdaptive(usd) {
+  function fmtMoney(usd) {
     const abs = Math.abs(usd);
     if (abs >= 1.2e9) {
       const b = usd / 1e9;
@@ -20,36 +18,39 @@
       const m = usd / 1e6;
       return "$" + (Math.abs(m) >= 100 ? Math.round(m) : m.toFixed(1)) + "M";
     }
-    if (abs >= 1e3) {
-      return "$" + Math.round(usd).toLocaleString();
-    }
+    if (abs >= 1e3) return "$" + Math.round(usd).toLocaleString();
     return "$" + usd.toFixed(0);
   }
 
-  function fmtCountAdaptive(n) {
+  function fmtCount(n) {
     const abs = Math.abs(n);
     if (abs >= 1e6) return (n / 1e6).toFixed(2) + "M";
-    if (abs >= 10000) return Math.round(n).toLocaleString();
+    if (abs >= 10000) return Math.round(n / 1000).toLocaleString() + "k";
     return Math.round(n).toLocaleString();
   }
 
-  function fmtCo2Adaptive(mt) {
+  function fmtCountExact(n) {
+    return Math.round(n).toLocaleString();
+  }
+
+  function fmtCo2(mt) {
     const abs = Math.abs(mt);
     if (abs < 2.0) return mt.toFixed(2) + " Mt";
-    if (abs < 20.0) return mt.toFixed(1) + " Mt";
     return mt.toFixed(1) + " Mt";
   }
 
-  function formatSignedDelta(actVal, baseVal, fmtFn, invertGood, suffix) {
+  function formatDelta(actVal, baseVal, fmtFn, invertGood, suffix) {
     const diff = actVal - baseVal;
     const rel = Math.abs(baseVal) > 1e-6 ? Math.abs(diff / baseVal) : Math.abs(diff);
     if (rel < 0.004 || Math.abs(diff) < 1e-4) {
-      return { text: "Same as baseline", cls: "text-[var(--muted-foreground)]" };
+      return { text: "Same as baseline", cls: "delta-neutral" };
     }
     const isGood = invertGood ? diff < 0 : diff > 0;
-    const cls = isGood ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400";
     const sign = diff > 0 ? "+" : "-";
-    return { text: `${sign}${fmtFn(Math.abs(diff))}${suffix || ""} vs. baseline`, cls };
+    return {
+      text: `${sign}${fmtFn(Math.abs(diff))}${suffix || ""}`,
+      cls: isGood ? "delta-good" : "delta-warn"
+    };
   }
 
   function downloadFile(filename, text, mimeType) {
@@ -68,71 +69,75 @@
 
   function initApp() {
     const data = global.SUNSIGHT_DATA;
-    const behMod = global.SunSightBehavior;
-    const optMod = global.SunSightOptimizer;
-    const mapMod = global.SunSightMap;
-    const chartsMod = global.SunSightCharts;
+    const behMod = global.SolarBehavior;
+    const optMod = global.SolarOptimizer;
+    const mapMod = global.SolarMap;
+    const chartsMod = global.SolarCharts;
 
     if (!data || !behMod || !optMod || !mapMod || !chartsMod) {
       console.error("Solar Incentive Policy Planner modules failed to load.");
       return;
     }
 
+    const el = (id) => document.getElementById(id);
+
     const zipCodeToIdx = new Map();
     for (let i = 0; i < data.zips.length; i++) {
       zipCodeToIdx.set(String(data.zips[i][0]).padStart(5, "0"), i);
     }
-
     const stateCodeToIdx = new Map();
     data.states.forEach((st, idx) => stateCodeToIdx.set(st.code, idx));
 
     const defaultZipIdx = zipCodeToIdx.get("25301") ?? 0;
 
     const DEFAULT_STATE = {
-      activePreset: "national_compact",
-      planId: "balanced_compact",
+      activePreset: "national",
+      planId: "balanced",
       baselineId: "equal_budget_flat",
       behaviorId: "B2",
-      vehicle: "pos_rebate",
       budgetCapB: 15.2,
       stateBudgetM: 420,
-      coordMode: "compact_fmap",
-      baseFedShare: 0.70,
       tierCount: 5,
       annualReprice: true,
-      temporalMode: "constant",
-      deltaCostUsd: 0,
-      weights: { ...optMod.POLICY_PLANS.balanced_compact.weights },
+      weights: { ...optMod.POLICY_PLANS.balanced.weights },
       filterStateIdx: null,
       selectedZipIdx: defaultZipIdx,
+      pinnedTier: null,
       activeTab: "map",
-      mapColorMode: "total_incentive",
+      mapColorMode: "rebate",
       paretoAxisMode: "equity_vs_carbon",
-      trajectoryMetricMode: "installs",
+      trajectoryMetricMode: "caused_installs",
       stateSortKey: "additionalInstalls",
       stateSortAsc: false,
       stateSearchQuery: ""
     };
 
+    const TAB_HINTS = {
+      map: "Click any ZIP dot or tier card to inspect",
+      objectives: "Drag weights or click any Pareto dot to switch",
+      behavior: "Toggle Annual Re-Pricing or click any B1–B4 card",
+      states: "Click any column to sort · click a state row to zoom"
+    };
+
     const state = { ...DEFAULT_STATE, weights: { ...DEFAULT_STATE.weights } };
 
-    let activePolicyResult = null;
-    let baselinePolicyResult = null;
+    let activeResult = null;
+    let baselineResult = null;
     let benchmarkSuite = null;
     let benchmarkDirty = true;
-    let cachedStressRows = null;
+    let stressRows = null;
     let stressDirty = true;
+    let paretoHits = [];
+    let hoveredParetoId = null;
 
-    const el = (id) => document.getElementById(id);
-
-    // Populate Jurisdiction dropdown
-    const stateSelect = el("ctrl-state-filter");
-    if (stateSelect) {
-      let html = `<option value="ALL">All 50 States + D.C. (${data.zips.length.toLocaleString()} ZIPs)</option>`;
+    // Populate Scope selector
+    const scopeSelect = el("ctrl-scope");
+    if (scopeSelect) {
+      let html = `<option value="ALL">United States (All 50 + D.C.)</option>`;
       data.states.forEach((st, idx) => {
         html += `<option value="${idx}">${st.name} (${st.code})</option>`;
       });
-      stateSelect.innerHTML = html;
+      scopeSelect.innerHTML = html;
     }
 
     // Initialize Map
@@ -141,28 +146,19 @@
         state.selectedZipIdx = zipIdx;
         renderZipReceipt();
         if (state.activeTab === "behavior") {
-          chartsMod.drawHouseholdCurveChart(el("chart-household-curve"), data, state.selectedZipIdx, activePolicyResult);
+          chartsMod.drawHouseholdCurveChart(el("chart-household-curve"), data, state.selectedZipIdx, activeResult);
         }
         mapInstance.setSelectedZip(zipIdx);
       }
     });
 
-    function isStateStandaloneMode() {
-      return state.filterStateIdx !== null && state.coordMode === "standalone_state";
-    }
-
     function buildConfig() {
       return {
         planId: state.planId,
         behaviorId: state.behaviorId,
-        vehicle: state.vehicle,
         budgetCapB: state.budgetCapB,
         stateBudgetM: state.stateBudgetM,
-        coordMode: state.coordMode,
-        baseFedShare: state.baseFedShare,
         tierCount: state.tierCount,
-        temporalMode: state.temporalMode,
-        deltaCostUsd: state.deltaCostUsd,
         weights: state.weights,
         filterStateIdx: state.filterStateIdx
       };
@@ -171,11 +167,11 @@
     function computeCore() {
       const cfg = buildConfig();
       if (state.planId === "custom") {
-        activePolicyResult = optMod.solvePolicyPlan(data, cfg);
+        activeResult = optMod.solvePolicyPlan(data, cfg);
       } else {
-        activePolicyResult = optMod.solveCanonicalPlan(data, cfg, state.planId);
+        activeResult = optMod.solveCanonicalPlan(data, cfg, state.planId);
       }
-      baselinePolicyResult = optMod.solveCanonicalPlan(data, cfg, state.baselineId);
+      baselineResult = optMod.solveCanonicalPlan(data, cfg, state.baselineId);
       benchmarkDirty = true;
       stressDirty = true;
     }
@@ -187,539 +183,543 @@
       }
     }
 
-    function syncAllControlsToState() {
-      el("ctrl-state-filter").value = state.filterStateIdx === null ? "ALL" : String(state.filterStateIdx);
-      el("ctrl-plan").value = state.planId;
-      el("ctrl-vehicle").value = state.vehicle;
-      el("ctrl-coord-mode").value = state.coordMode;
-      el("ctrl-tier-count").value = String(state.tierCount);
-      el("ctrl-behavior").value = state.behaviorId;
-      el("ctrl-baseline").value = state.baselineId;
-      el("ctrl-annual-reprice").checked = state.annualReprice;
-      if (el("ctrl-annual-reprice-tab3")) {
-        el("ctrl-annual-reprice-tab3").checked = state.annualReprice;
-      }
-      el("ctrl-fed-share").value = Math.round(state.baseFedShare * 100);
-      el("val-fed-share").textContent = `${Math.round(state.baseFedShare * 100)}% Fed / ${Math.round((1 - state.baseFedShare) * 100)}% State`;
-      el("ctrl-temporal").value = state.temporalMode;
-      el("ctrl-tariff").value = state.deltaCostUsd;
-      const tSign = state.deltaCostUsd > 0 ? "+" : "";
-      el("val-tariff").textContent = state.deltaCostUsd === 0 ? "$0 ($17.5k)" : `${tSign}$${state.deltaCostUsd.toLocaleString()}`;
+    function syncBudgetSlider() {
+      const slider = el("ctrl-budget");
+      const valEl = el("ctrl-budget-val");
+      const titleEl = el("lbl-budget-title");
+      const ticksEl = el("budget-scale-ticks");
+      if (!slider || !valEl) return;
 
-      ["wCO", "wEG", "wIE", "wRE", "wCE"].forEach((k) => {
+      const isDyn = optMod.POLICY_PLANS[state.planId]?.isDynamic;
+      slider.disabled = !isDyn;
+      el("budget-ctrl-wrap").style.opacity = isDyn ? "1" : "0.6";
+
+      if (state.filterStateIdx !== null) {
+        const stCode = data.states[state.filterStateIdx].code;
+        titleEl.textContent = `${stCode} 5-Yr Budget`;
+        slider.min = "25";
+        slider.max = "1800";
+        slider.step = "5";
+        slider.value = String(state.stateBudgetM);
+        valEl.textContent = isDyn
+          ? `$${state.stateBudgetM}M · $${Math.round(state.stateBudgetM / 5)}M/yr`
+          : activeResult
+          ? `${fmtMoney(activeResult.evaluation.totalSpendUsd)} (Fixed Rate)`
+          : "—";
+        ticksEl.innerHTML = `<span>$25M</span><span>State Cap</span><span>$1.8B</span>`;
+      } else {
+        titleEl.textContent = "5-Yr National Budget";
+        slider.min = "3.0";
+        slider.max = "35.0";
+        slider.step = "0.2";
+        slider.value = String(state.budgetCapB);
+        valEl.textContent = isDyn
+          ? `$${state.budgetCapB.toFixed(1)}B · $${(state.budgetCapB / 5).toFixed(1)}B/yr`
+          : activeResult
+          ? `${fmtMoney(activeResult.evaluation.totalSpendUsd)} (Fixed Rate)`
+          : "—";
+        ticksEl.innerHTML = `<span>$3B</span><span>$15.2B ref</span><span>$35B</span>`;
+      }
+    }
+
+    function syncWeightReadouts() {
+      const keys = ["wCO", "wEG", "wIE", "wRE"];
+      const sum = keys.reduce((acc, k) => acc + (state.weights[k] || 0), 0);
+      // Largest-remainder rounding so displayed shares always sum to exactly 100%
+      const exact = keys.map((k) => (sum > 0 ? (100 * (state.weights[k] || 0)) / sum : 25));
+      const floored = exact.map((v) => Math.floor(v));
+      let rem = 100 - floored.reduce((a, b) => a + b, 0);
+      const order = exact
+        .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+        .sort((a, b) => b.frac - a.frac);
+      for (let i = 0; i < rem; i++) floored[order[i].idx] += 1;
+
+      keys.forEach((k, idx) => {
         const inp = el(`slider-${k}`);
         const lbl = el(`val-${k}`);
         if (inp) inp.value = state.weights[k];
-        if (lbl) lbl.textContent = `${state.weights[k]}%`;
+        if (lbl) lbl.textContent = `${floored[idx]}%`;
       });
+    }
 
+    function syncAllControls() {
+      el("ctrl-scope").value = state.filterStateIdx === null ? "ALL" : String(state.filterStateIdx);
+      el("ctrl-plan").value = state.planId;
+      el("ctrl-behavior").value = state.behaviorId;
+      el("ctrl-baseline").value = state.baselineId;
+      el("ctrl-annual-reprice").checked = state.annualReprice;
+
+      syncWeightReadouts();
       syncBudgetSlider();
-      syncPresetPills();
-      syncTabButtons();
-    }
 
-    function syncBudgetSlider() {
-      const bSlider = el("ctrl-budget");
-      const bVal = el("ctrl-budget-val");
-      const bTitle = el("lbl-budget-title");
-      const bTicks = el("budget-scale-ticks");
-      if (!bSlider || !bVal) return;
-
-      const isDyn = optMod.POLICY_PLANS[state.planId]?.isDynamic;
-      bSlider.disabled = !isDyn;
-      bSlider.parentElement.style.opacity = isDyn ? "1" : "0.65";
-
-      if (isStateStandaloneMode()) {
-        const stCode = data.states[state.filterStateIdx].code;
-        bTitle.textContent = `4. ${stCode} 5-Yr Program Budget`;
-        bSlider.min = "25";
-        bSlider.max = "1800";
-        bSlider.step = "10";
-        bSlider.value = String(state.stateBudgetM);
-        if (isDyn) {
-          bVal.textContent = `$${state.stateBudgetM}M ($${Math.round(state.stateBudgetM / 5)}M/yr)`;
-        } else if (activePolicyResult) {
-          bVal.textContent = `${fmtMoneyAdaptive(activePolicyResult.evaluation.totalSpendUsd)} (Fixed Rate)`;
-        }
-        if (bTicks) {
-          bTicks.innerHTML = `<span>$25M</span><span>State/Utility Cap</span><span>$1.8B</span>`;
-        }
-      } else {
-        bTitle.textContent = "4. 5-Yr National Budget";
-        bSlider.min = "3.0";
-        bSlider.max = "35.0";
-        bSlider.step = "0.2";
-        bSlider.value = String(state.budgetCapB);
-        if (isDyn) {
-          bVal.textContent = `$${state.budgetCapB.toFixed(1)}B ($${(state.budgetCapB / 5).toFixed(1)}B/yr)`;
-        } else if (activePolicyResult) {
-          bVal.textContent = `${fmtMoneyAdaptive(activePolicyResult.evaluation.totalSpendUsd)} (Fixed Rate)`;
-        }
-        if (bTicks) {
-          bTicks.innerHTML = `<span>$3B</span><span>$15.2B Ref</span><span>$35B</span>`;
-        }
-      }
-    }
-
-    function syncPresetPills() {
+      // Quick-start chips
       document.querySelectorAll("[data-preset]").forEach((btn) => {
-        const p = btn.getAttribute("data-preset");
-        if (p === state.activePreset) {
-          btn.className =
-            "preset-pill px-2.5 py-1 rounded-md border border-blue-600 bg-blue-600 text-white font-semibold transition-colors";
-        } else {
-          btn.className =
-            "preset-pill px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-medium transition-colors";
-        }
+        btn.classList.toggle("is-active", btn.getAttribute("data-preset") === state.activePreset);
       });
-    }
 
-    function syncTabButtons() {
+      // Tier segmented control
+      const isDynTargeted = optMod.POLICY_PLANS[state.planId]?.isDynamic && !optMod.POLICY_PLANS[state.planId]?.isFlatBudgetMatched;
+      document.querySelectorAll("[data-tiers]").forEach((btn) => {
+        const k = parseInt(btn.getAttribute("data-tiers"), 10);
+        btn.disabled = !isDynTargeted;
+        btn.style.opacity = isDynTargeted ? "1" : "0.45";
+        btn.classList.toggle("is-active", isDynTargeted && state.tierCount === k);
+      });
+
+      // Tabs + dynamic context hint
       ["map", "objectives", "behavior", "states"].forEach((tab) => {
-        const btn = el(`tab-btn-${tab}`);
-        const pane = el(`tab-pane-${tab}`);
-        if (btn) {
-          if (state.activeTab === tab) {
-            btn.className =
-              "px-3.5 py-2 text-xs font-semibold rounded-md bg-[var(--background)] text-[var(--foreground)] shadow-sm border border-[var(--border)]";
-          } else {
-            btn.className =
-              "px-3.5 py-2 text-xs font-medium rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
-          }
-        }
-        if (pane) {
-          pane.classList.toggle("hidden", state.activeTab !== tab);
-        }
+        el(`tab-btn-${tab}`).classList.toggle("is-active", state.activeTab === tab);
+        el(`tab-pane-${tab}`).classList.toggle("hidden", state.activeTab !== tab);
       });
+      const hintEl = el("tab-context-hint");
+      if (hintEl) hintEl.textContent = TAB_HINTS[state.activeTab] || "";
     }
 
-    function renderExecutiveTakeaway() {
+    function renderTakeaway() {
       const box = el("executive-takeaway");
-      if (!box || !activePolicyResult || !baselinePolicyResult) return;
-
-      const act = activePolicyResult.evaluation;
-      const base = baselinePolicyResult.evaluation;
-      const scopePrefix = state.filterStateIdx !== null ? `In <strong>${act.scopeLabel}</strong>, ` : "Nationally, ";
-      const planName = activePolicyResult.planDef.shortName;
-      const baseName = optMod.POLICY_PLANS[state.baselineId].shortName;
-      const vehName = behMod.DELIVERY_VEHICLES[state.vehicle].shortName;
-      const behName = behMod.BEHAVIOR_MODELS[state.behaviorId].shortName;
+      if (!box || !activeResult || !baselineResult) return;
+      const act = activeResult.evaluation;
+      const base = baselineResult.evaluation;
+      const scope = state.filterStateIdx !== null ? data.states[state.filterStateIdx].code : "U.S.";
+      const planName = activeResult.planDef.name;
+      const baseName = optMod.POLICY_PLANS[state.baselineId].name;
 
       if (state.planId === state.baselineId) {
-        box.innerHTML = `${scopePrefix}<strong>${planName}</strong> (${vehName}, assuming <em>${behName}</em>) spends <strong>${fmtMoneyAdaptive(act.totalSpendUsd)}</strong> over 5 years, causing <strong>+${fmtCountAdaptive(act.additionalInstalls)}</strong> net-new solar homes (${act.windfallDollarPct.toFixed(0)}% windfall share; <strong>$${Math.round(act.costPerAddedInstallUsd).toLocaleString()}</strong> per added system; <strong>$${act.ratepayerBillMonthlyUsd.toFixed(2)}/mo</strong> avg non-solar bill recovery).`;
+        box.innerHTML = `<strong>${scope} · ${planName}</strong> (${fmtMoney(act.totalSpendUsd)}): causes <strong>+${fmtCount(act.additionalInstalls)}</strong> homes (${act.windfallDollarPct.toFixed(0)}% windfall, <strong>${fmtCo2(act.additionalLifetimeCo2Mt)}</strong> CO₂).`;
         return;
       }
 
-      const dAdded = act.additionalInstalls - base.additionalInstalls;
-      const dWindfall = act.windfallDollarPct - base.windfallDollarPct;
+      const dWf = base.windfallDollarPct - act.windfallDollarPct;
       const dLmi = act.lmiSpendSharePct - base.lmiSpendSharePct;
+      const dCo2 = act.additionalLifetimeCo2Mt - base.additionalLifetimeCo2Mt;
       const dSpend = act.totalSpendUsd - base.totalSpendUsd;
 
-      const spendNote =
-        Math.abs(dSpend) <= Math.max(2e7, 0.04 * Math.max(1, base.totalSpendUsd))
-          ? `on the <strong>same ${fmtMoneyAdaptive(act.totalSpendUsd)} budget</strong>`
+      const parts = [];
+      if (dWf >= 1.5) parts.push(`cuts windfall <strong>${base.windfallDollarPct.toFixed(0)}% → ${act.windfallDollarPct.toFixed(0)}%</strong>`);
+      else if (dWf <= -1.5) parts.push(`windfall <strong>${act.windfallDollarPct.toFixed(0)}%</strong>`);
+
+      if (dCo2 >= 0.05) parts.push(`<strong>+${fmtCo2(dCo2)}</strong> CO₂`);
+      else if (dCo2 <= -0.05) parts.push(`<strong>-${fmtCo2(Math.abs(dCo2))}</strong> CO₂`);
+
+      if (dLmi >= 1.5) parts.push(`<strong>+${dLmi.toFixed(0)} pts</strong> to &lt;$75k homes`);
+
+      const budgetTag =
+        Math.abs(dSpend) <= Math.max(2e7, 0.045 * Math.max(1, base.totalSpendUsd))
+          ? `same ${fmtMoney(act.totalSpendUsd)} cap`
           : dSpend < 0
-          ? `while <strong>saving ${fmtMoneyAdaptive(Math.abs(dSpend))}</strong> (${fmtMoneyAdaptive(act.totalSpendUsd)} vs. ${fmtMoneyAdaptive(base.totalSpendUsd)})`
-          : `at <strong>${fmtMoneyAdaptive(act.totalSpendUsd)}</strong> total spend`;
+          ? `saves ${fmtMoney(Math.abs(dSpend))}`
+          : `${fmtMoney(act.totalSpendUsd)} spend`;
 
-      const addedNote =
-        dAdded >= 0
-          ? `causes <strong>+${fmtCountAdaptive(dAdded)} more net-new solar installations</strong>`
-          : `causes <strong>${fmtCountAdaptive(Math.abs(dAdded))} fewer added installations</strong>`;
-
-      const wfNote =
-        dWindfall <= -1.0
-          ? `, cuts windfall share from <strong>${base.windfallDollarPct.toFixed(0)}% to ${act.windfallDollarPct.toFixed(0)}%</strong> (<strong>$${Math.round(act.costPerAddedInstallUsd).toLocaleString()}</strong>/added home)`
-          : "";
-
-      const lmiNote =
-        dLmi >= 1.0
-          ? `, and directs <strong>${act.lmiSpendSharePct.toFixed(0)}%</strong> of program dollars to &lt;$75k households (+${dLmi.toFixed(0)} pts)`
-          : "";
-
-      box.innerHTML = `${scopePrefix}compared to <strong>${baseName}</strong> under <em>${behName}</em>, <strong>${planName}</strong> (${vehName}) ${addedNote} ${spendNote}${wfNote}${lmiNote}.`;
+      box.innerHTML = `<strong>${scope} · ${planName}</strong> vs. ${baseName} (${budgetTag}): ${parts.length ? parts.join(" · ") : `causes <strong>+${fmtCount(act.additionalInstalls)}</strong> homes`}.`;
     }
 
     function renderKpis() {
-      const act = activePolicyResult.evaluation;
-      const base = baselinePolicyResult.evaluation;
+      const act = activeResult.evaluation;
+      const base = baselineResult.evaluation;
 
-      // 1. Cost per Caused System & Windfall Share
-      el("kpi-cost-val").textContent =
-        act.costPerAddedInstallUsd > 0 ? `$${Math.round(act.costPerAddedInstallUsd).toLocaleString()}` : "$0";
-      el("kpi-cost-sub").textContent = `${fmtMoneyAdaptive(act.totalSpendUsd)} spend · ${act.windfallDollarPct.toFixed(0)}% windfall`;
-      if (base.costPerAddedInstallUsd > 0 && act.costPerAddedInstallUsd > 0) {
-        const dCost = formatSignedDelta(
-          act.costPerAddedInstallUsd,
-          base.costPerAddedInstallUsd,
-          (v) => "$" + Math.round(v).toLocaleString(),
-          true,
-          "/added"
-        );
-        el("kpi-cost-delta").textContent = dCost.text;
-        el("kpi-cost-delta").className = `text-xs font-medium ${dCost.cls}`;
+      // 1. Cost per Caused Home & Windfall
+      el("kpi-cost-val").textContent = act.costPerAddedInstallUsd > 0 ? `$${Math.round(act.costPerAddedInstallUsd).toLocaleString()}` : "$0";
+      el("kpi-cost-sub").textContent = `${act.windfallDollarPct.toFixed(0)}% windfall share`;
+      const dCost =
+        act.costPerAddedInstallUsd > 0 && base.costPerAddedInstallUsd > 0
+          ? formatDelta(act.costPerAddedInstallUsd, base.costPerAddedInstallUsd, (v) => "$" + Math.round(v).toLocaleString(), true, "/home")
+          : formatDelta(act.windfallDollarPct, base.windfallDollarPct, (v) => v.toFixed(0) + " pts", true, " windfall");
+      el("kpi-cost-delta").textContent = dCost.text;
+      el("kpi-cost-delta").className = `kpi-delta ${dCost.cls}`;
+
+      // 2. 5-Yr Spend & Non-Solar Bill Equivalent
+      el("kpi-spend-val").textContent = fmtMoney(act.totalSpendUsd);
+      el("kpi-spend-sub").textContent = `$${act.ratepayerBillMonthlyUsd.toFixed(2)}/mo per non-solar home`;
+      const relSpendDiff = Math.abs(act.totalSpendUsd - base.totalSpendUsd) / Math.max(1e6, base.totalSpendUsd);
+      if (base.totalSpendUsd > 1e6 && relSpendDiff <= 0.015) {
+        el("kpi-spend-delta").textContent = "Same budget cap";
+        el("kpi-spend-delta").className = "kpi-delta delta-neutral";
       } else {
-        const dWf = formatSignedDelta(act.windfallDollarPct, base.windfallDollarPct, (v) => v.toFixed(0) + " pts", true, " windfall");
-        el("kpi-cost-delta").textContent = dWf.text;
-        el("kpi-cost-delta").className = `text-xs font-medium ${dWf.cls}`;
+        const dSpend = formatDelta(act.totalSpendUsd, base.totalSpendUsd, fmtMoney, true, "");
+        el("kpi-spend-delta").textContent = dSpend.text;
+        el("kpi-spend-delta").className = `kpi-delta ${dSpend.cls}`;
       }
 
-      // 2. Non-Solar Ratepayer Bill Impact
-      el("kpi-bill-val").textContent = `$${act.ratepayerBillMonthlyUsd.toFixed(2)}/mo`;
-      el("kpi-bill-sub").textContent = `State/Util ${fmtMoneyAdaptive(act.stateSpendUsd)} · Fed ${fmtMoneyAdaptive(act.fedSpendUsd)}`;
-      const dBill = formatSignedDelta(
-        act.ratepayerBillMonthlyUsd,
-        base.ratepayerBillMonthlyUsd,
-        (v) => "$" + v.toFixed(2),
-        true,
-        "/mo"
-      );
-      el("kpi-bill-delta").textContent = dBill.text;
-      el("kpi-bill-delta").className = `text-xs font-medium ${dBill.cls}`;
+      // 3. Caused Installations
+      el("kpi-inst-val").textContent = `+${fmtCount(act.additionalInstalls)}`;
+      const capStr = act.addedCapacityGw >= 1 ? `${act.addedCapacityGw.toFixed(1)} GW` : `${Math.round(act.addedCapacityGw * 1000)} MW`;
+      el("kpi-inst-sub").textContent = `${fmtCount(act.newInstalls)} total · ${capStr}`;
+      const dInst = formatDelta(act.additionalInstalls, base.additionalInstalls, fmtCount, false, " caused");
+      el("kpi-inst-delta").textContent = dInst.text;
+      el("kpi-inst-delta").className = `kpi-delta ${dInst.cls}`;
 
-      // 3. 5-Yr Installations Caused (+Total)
-      el("kpi-energy-val").textContent = `+${fmtCountAdaptive(act.additionalInstalls)}`;
-      el("kpi-energy-sub").textContent = `${fmtCountAdaptive(act.newInstalls)} total · ${act.addedCapacityGw >= 1 ? act.addedCapacityGw.toFixed(1) + " GW" : (act.addedCapacityGw * 1000).toFixed(0) + " MW"}`;
-      const dInst = formatSignedDelta(act.additionalInstalls, base.additionalInstalls, fmtCountAdaptive, false, " caused");
-      el("kpi-energy-delta").textContent = dInst.text;
-      el("kpi-energy-delta").className = `text-xs font-medium ${dInst.cls}`;
-
-      // 4. 25-Yr Carbon Avoided (Induced)
-      el("kpi-co2-val").textContent = fmtCo2Adaptive(act.additionalLifetimeCo2Mt);
+      // 4. 25-Yr Induced Carbon Avoided
+      el("kpi-co2-val").textContent = fmtCo2(act.additionalLifetimeCo2Mt);
       el("kpi-co2-sub").textContent =
         act.netCostPerAddTonUsd > 0
-          ? `$${Math.round(act.netCostPerAddTonUsd)}/t net · ${fmtCo2Adaptive(act.lifetimeCo2Mt)} gross`
-          : `${fmtCo2Adaptive(act.lifetimeCo2Mt)} total avoided`;
-      const dCo2 = formatSignedDelta(act.additionalLifetimeCo2Mt, base.additionalLifetimeCo2Mt, fmtCo2Adaptive, false, " caused");
+          ? `$${Math.round(act.netCostPerAddTonUsd)}/t net · ${act.lifetimeEnergyTwh.toFixed(1)} TWh`
+          : `${act.lifetimeEnergyTwh.toFixed(1)} TWh clean energy`;
+      const dCo2 = formatDelta(act.additionalLifetimeCo2Mt, base.additionalLifetimeCo2Mt, fmtCo2, false, "");
       el("kpi-co2-delta").textContent = dCo2.text;
-      el("kpi-co2-delta").className = `text-xs font-medium ${dCo2.cls}`;
+      el("kpi-co2-delta").className = `kpi-delta ${dCo2.cls}`;
 
-      // 5. Lower-Income (<$75k) Share of Dollars & Parity
-      el("kpi-inceq-val").textContent = `${act.lmiSpendSharePct.toFixed(1)}% of $`;
-      el("kpi-inceq-sub").textContent = `${act.lmiHouseholdSharePct.toFixed(1)}% of installs · ${act.incomeParityPct.toFixed(0)}% parity`;
-      const dEq = formatSignedDelta(act.lmiSpendSharePct, base.lmiSpendSharePct, (v) => v.toFixed(1) + " pts", false, " LMI $");
-      el("kpi-inceq-delta").textContent = dEq.text;
-      el("kpi-inceq-delta").className = `text-xs font-medium ${dEq.cls}`;
+      // 5. Equity & LMI Dollar Share
+      el("kpi-eq-val").textContent = `${act.lmiSpendSharePct.toFixed(0)}% LMI $`;
+      el("kpi-eq-sub").textContent = `${act.incomeParityPct.toFixed(0)}% inc · ${act.racialParityPct.toFixed(0)}% racial parity`;
+      const dEq = formatDelta(act.lmiSpendSharePct, base.lmiSpendSharePct, (v) => v.toFixed(1) + " pts", false, " LMI $");
+      el("kpi-eq-delta").textContent = dEq.text;
+      el("kpi-eq-delta").className = `kpi-delta ${dEq.cls}`;
 
       syncBudgetSlider();
     }
 
-    function renderMapLegendAndTiers() {
-      const modeCfg = mapMod.MAP_MODES[state.mapColorMode] || mapMod.MAP_MODES.total_incentive;
-      const light = mapMod.isLightTheme();
-      const pals = light ? mapMod.PALETTES_LIGHT : mapMod.PALETTES_DARK;
+    function renderMapChromeAndTiers() {
+      const modeCfg = mapMod.MAP_MODES[state.mapColorMode] || mapMod.MAP_MODES.rebate;
+      const pals = mapMod.isLightTheme() ? mapMod.PALETTES_LIGHT : mapMod.PALETTES_DARK;
       const stops = pals[modeCfg.palette];
 
-      const bar = el("map-legend-bar");
-      if (bar) {
-        const cssStops = stops.map((c, idx) => `rgb(${c[0]},${c[1]},${c[2]}) ${(idx / (stops.length - 1)) * 100}%`).join(", ");
-        bar.style.background = `linear-gradient(90deg, ${cssStops})`;
-      }
-      const labelsEl = el("map-legend-labels");
-      if (labelsEl) {
-        labelsEl.innerHTML = modeCfg.legendStops.map((s) => `<span>${s}</span>`).join("");
-      }
+      el("map-legend-bar").style.background = `linear-gradient(90deg, ${stops
+        .map((c, idx) => `rgb(${c[0]},${c[1]},${c[2]}) ${(idx / (stops.length - 1)) * 100}%`)
+        .join(", ")})`;
+      el("map-legend-labels").innerHTML = modeCfg.legendStops.map((s) => `<span>${s}</span>`).join("");
 
       const heading = el("map-panel-heading");
-      if (heading) {
-        heading.textContent =
-          state.filterStateIdx !== null
-            ? `${data.states[state.filterStateIdx].name} ZIP-Code Schedule & Impact Map`
-            : "National ZIP-Code Schedule & Impact Map";
+      if (state.filterStateIdx !== null) {
+        const st = data.states[state.filterStateIdx];
+        const zipCnt = activeResult.evaluation.stateBreakdown[state.filterStateIdx].zipCount;
+        heading.textContent = `${st.name} · ${zipCnt.toLocaleString()} ZIP Codes`;
+        el("btn-exit-state").classList.remove("hidden");
+      } else {
+        heading.textContent = "United States · 10,497 ZIP Codes";
+        el("btn-exit-state").classList.add("hidden");
+      }
+
+      const cert = el("solver-cert-pill");
+      if (cert && activeResult) {
+        const msStr = activeResult.solveMs < 1 ? "<1 ms" : `${Math.round(activeResult.solveMs)} ms`;
+        cert.textContent =
+          activeResult.planDef.isDynamic && activeResult.dualGapPct >= 0
+            ? `Dual gap ≤ ${Math.max(0.001, activeResult.dualGapPct).toFixed(3)}% · ${msStr}`
+            : `Solved in ${msStr}`;
       }
 
       const tierBox = el("tier-schedule-pills");
-      if (tierBox && activePolicyResult) {
-        tierBox.innerHTML = activePolicyResult.tierSummary
-          .map(
-            (t) => `
-          <div class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)]/45 text-xs">
-            <div class="text-[var(--muted-foreground)] font-medium truncate" title="${t.label}">${t.label}</div>
-            <div class="mt-0.5 flex items-baseline justify-between gap-1">
-              <span class="font-mono font-bold text-[var(--foreground)]">$${t.nominalUsd.toLocaleString()}</span>
-              <span class="text-[var(--muted-foreground)] font-mono">${t.zipCount.toLocaleString()} ZIPs</span>
-            </div>
-          </div>`
-          )
+      if (tierBox && activeResult) {
+        tierBox.innerHTML = activeResult.tierSummary
+          .map((t) => {
+            const swatch = mapMod.getRebateColor(t.nominalUsd);
+            const isPinned = state.pinnedTier === t.tier;
+            return `
+              <button type="button" class="tier-pill ${isPinned ? "is-pinned" : ""}" data-tier-pin="${t.tier}" title="Click to isolate ${t.label} ZIPs on the map">
+                <div class="tier-top">
+                  <span class="tier-swatch" style="background:${swatch};"></span>
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${t.label}</span>
+                </div>
+                <div class="tier-bottom">
+                  <span class="tier-usd">$${t.nominalUsd.toLocaleString()}</span>
+                  <span class="tier-zips">${t.zipCount.toLocaleString()} ZIPs</span>
+                </div>
+              </button>`;
+          })
           .join("");
-      }
 
-      const resetStateBtn = el("btn-reset-state");
-      if (resetStateBtn) {
-        if (state.filterStateIdx !== null) {
-          resetStateBtn.classList.remove("hidden");
-          resetStateBtn.textContent = `Show All 50 States (Exit ${data.states[state.filterStateIdx].code}) ×`;
-        } else {
-          resetStateBtn.classList.add("hidden");
-        }
+        tierBox.querySelectorAll("[data-tier-pin]").forEach((btn) => {
+          const tIdx = parseInt(btn.getAttribute("data-tier-pin"), 10);
+          btn.addEventListener("mouseenter", () => {
+            if (state.pinnedTier === null) mapInstance.setHighlightTier(tIdx);
+          });
+          btn.addEventListener("mouseleave", () => {
+            if (state.pinnedTier === null) mapInstance.setHighlightTier(null);
+          });
+          btn.addEventListener("click", () => {
+            state.pinnedTier = state.pinnedTier === tIdx ? null : tIdx;
+            mapInstance.setHighlightTier(state.pinnedTier);
+            renderMapChromeAndTiers();
+          });
+        });
       }
     }
 
     function renderZipReceipt() {
       const box = el("zip-receipt-body");
-      if (!box || state.selectedZipIdx === null || !activePolicyResult) return;
+      if (!box || state.selectedZipIdx === null || !activeResult) return;
 
       const idx = state.selectedZipIdx;
       const z = data.zips[idx];
       const st = data.states[z[1]];
       const zipStr = String(z[0]).padStart(5, "0");
 
-      const fedUsd = Math.round(activePolicyResult.fedSchedule[idx]);
-      const stUsd = Math.round(activePolicyResult.stateSchedule[idx]);
-      const totUsd = fedUsd + stUsd;
-      const baseCost = 17500 + state.deltaCostUsd;
+      const rebUsd = Math.round(activeResult.rebateSchedule[idx]);
+      const baseCost = behMod.BASE_SYSTEM_COST_USD;
+      const netCost = Math.max(behMod.COST_FLOOR_USD, baseCost - rebUsd);
+      const tIdx = activeResult.tierIndexPerZip[idx];
+      const tierObj = activeResult.tierSummary.find((t) => t.tier === tIdx);
+      const tierLabel = tierObj ? tierObj.label : `Tier ${tIdx}`;
 
-      const effQ1 = Math.round(behMod.effectiveSubsidy(fedUsd, stUsd, 0, state.vehicle, state.behaviorId));
-      const effQ4 = Math.round(behMod.effectiveSubsidy(fedUsd, stUsd, 3, state.vehicle, state.behaviorId));
+      const nInst = activeResult.evaluation.zipInstalls[idx];
+      const nZero = activeResult.zeroBaselineInstalls[idx];
+      const nAdd = activeResult.evaluation.zipAdditionalInstalls[idx];
+      const wfPct = activeResult.evaluation.zipWindfallPct[idx];
+      const pb = activeResult.evaluation.zipPaybackY1[idx];
 
-      const nInst = activePolicyResult.evaluation.zipInstalls[idx];
-      const nZero = activePolicyResult.zeroBaselineInstalls[idx];
-      const nAdd = activePolicyResult.evaluation.zipAdditionalInstalls[idx];
-      const wfPct = activePolicyResult.evaluation.zipWindfallPct[idx];
-      const pb = activePolicyResult.evaluation.zipPaybackY1[idx];
-
-      el("zip-receipt-title").textContent = `ZIP ${zipStr} · ${st.name} (${st.code})`;
+      el("zip-receipt-title").textContent = `ZIP ${zipStr} · ${st.name}`;
       el("zip-search-input").value = zipStr;
 
+      document.querySelectorAll("[data-sample-zip]").forEach((b) => {
+        b.classList.toggle("is-active", b.getAttribute("data-sample-zip") === zipStr);
+      });
+
       let rationale = "";
-      if (totUsd === 0) {
-        rationale = `Assigned $0 rebate: local retail rate ($${z[14].toFixed(2)}/kWh) or income ($${z[10].toLocaleString()}) already supports ~${Math.round(nInst)} private installs without ratepayer windfall.`;
-      } else if (z[5] >= 600 && z[10] <= 65000) {
-        rationale = `High-priority high-carbon + lower-income community (${z[6]} tCO2/yr, $${z[10].toLocaleString()} median income): rebate lowers payback to ${pb.toFixed(1)} yrs and unlocks +${Math.round(nAdd)} net-new homes.`;
+      if (rebUsd === 0) {
+        rationale = `Assigned $0 (Tier 0): local retail rate ($${z[14].toFixed(2)}/kWh) and median income ($${z[10].toLocaleString()}) already generate ~${Math.round(nZero)} private installs, avoiding windfall spend.`;
+      } else if (z[5] >= 550 && z[10] <= 65000) {
+        rationale = `Top-priority high-carbon, lower-income ZIP (${z[6]} tCO₂/yr, $${z[10].toLocaleString()} income): rebate cuts payback to ${pb.toFixed(1)} yrs and causes +${Math.round(nAdd)} net-new homes.`;
       } else if (z[10] <= 65000) {
-        rationale = `Lower-income community ($${z[10].toLocaleString()} median income): targeted rebate narrows affordability gaps and lowers payback to ${pb.toFixed(1)} yrs.`;
-      } else if (z[5] >= 600) {
-        rationale = `High-emissions grid zone (${z[6]} tCO2/yr avoided per system): prioritized for strong carbon reduction per dollar.`;
+        rationale = `Lower-income community ($${z[10].toLocaleString()} median income): targeted upfront rebate eases cash barriers and brings payback to ${pb.toFixed(1)} yrs.`;
+      } else if (z[5] >= 550) {
+        rationale = `High-emissions grid (${z[6]} tCO₂/yr per system): prioritized for strong lifetime carbon abatement per dollar.`;
       } else {
-        rationale = `Standard tier balancing local solar yield (${z[4]} kWh/kW), payback (${pb.toFixed(1)} yrs), and community access.`;
+        rationale = `Moderate-priority tier balancing solar yield (${z[4]} kWh/kW), payback (${pb.toFixed(1)} yrs), and regional equity.`;
       }
 
-      let vehicleDiagnostic = "";
-      if (state.vehicle === "tax_credit" && state.behaviorId !== "B1" && fedUsd > 600) {
-        vehicleDiagnostic = `
-          <div class="mt-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
-            <strong>Tax-Liability Limit:</strong> Under a non-refundable tax credit, a &lt;$35k family here realizes only <strong>$${effQ1.toLocaleString()}</strong> (vs. <strong>$${effQ4.toLocaleString()}</strong> for $150k+ earners). Switch to <em>Upfront Rebate</em> to deliver full value.
-          </div>`;
-      } else if (state.vehicle === "perf_tariff" && state.behaviorId !== "B1" && totUsd > 600) {
-        vehicleDiagnostic = `
-          <div class="mt-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
-            <strong>Delayed Tariff Discounting:</strong> Paid per kWh over time, $${totUsd.toLocaleString()} has an upfront perceived value of only <strong>$${effQ1.toLocaleString()}</strong> for cash-constrained (&lt;$35k) households vs. <strong>$${totUsd.toLocaleString()}</strong> as an instant upfront rebate.
-          </div>`;
-      }
-
-      const fedShareLabel =
-        activePolicyResult.coordMode === "standalone_state"
-          ? "0% Fed"
-          : activePolicyResult.coordMode === "uncoordinated_dsire"
-          ? "Federal"
-          : `${Math.round(activePolicyResult.stateFedShares[z[1]] * 100)}% Match`;
+      const causedPct = rebUsd > 0 ? Math.max(0, Math.min(100, 100 - wfPct)) : 0;
 
       box.innerHTML = `
-        <div class="p-3 rounded-lg bg-[var(--secondary)]/60 border border-[var(--border)]">
-          <div class="flex items-baseline justify-between">
-            <span class="text-xs text-[var(--muted-foreground)]">7 kW System Base Cost</span>
-            <span class="text-xs font-mono">$${baseCost.toLocaleString()}</span>
+        <div class="invoice-box">
+          <div class="invoice-row">
+            <span>Standard 7 kW PV System</span>
+            <span class="mono">$${baseCost.toLocaleString()}</span>
           </div>
-          <div class="mt-1 flex items-baseline justify-between">
-            <span class="text-xs text-[var(--muted-foreground)]">Federal Share (${fedShareLabel})</span>
-            <span class="text-xs font-mono font-semibold text-blue-600 dark:text-blue-400">-$${fedUsd.toLocaleString()}</span>
+          <div class="invoice-row is-rebate">
+            <span>Upfront Rebate (${tierLabel})</span>
+            <span class="mono">−$${rebUsd.toLocaleString()}</span>
           </div>
-          <div class="mt-1 flex items-baseline justify-between">
-            <span class="text-xs text-[var(--muted-foreground)]">State / Utility Share (${st.code})</span>
-            <span class="text-xs font-mono font-semibold text-teal-600 dark:text-teal-400">-$${stUsd.toLocaleString()}</span>
-          </div>
-          <div class="mt-2 pt-2 border-t border-[var(--border)] flex items-baseline justify-between">
-            <span class="text-xs font-semibold">Net Customer Cost</span>
-            <span class="text-sm font-mono font-bold">$${Math.max(1200, baseCost - totUsd).toLocaleString()} <span class="text-xs font-normal text-[var(--muted-foreground)]">(${pb < 45 ? pb.toFixed(1) + " yr payback" : "N/A"})</span></span>
+          <div class="invoice-total">
+            <span class="invoice-total-label">Net Upfront Cost</span>
+            <span class="invoice-total-val">$${netCost.toLocaleString()} <span class="invoice-payback">(${pb < 45 ? pb.toFixed(1) + " yr payback" : "N/A"})</span></span>
           </div>
         </div>
 
-        ${vehicleDiagnostic}
+        <div class="receipt-block">
+          <div class="receipt-block-title">5-Year Local Additionality</div>
+          <div class="invoice-row">
+            <span>Counterfactual ($0 rebate)</span>
+            <span class="mono">${Math.round(nZero).toLocaleString()} homes</span>
+          </div>
+          <div class="invoice-row">
+            <span>With Active Schedule</span>
+            <span class="mono" style="font-weight:700;color:var(--ink);">${Math.round(nInst).toLocaleString()} (+${Math.round(nAdd).toLocaleString()} caused)</span>
+          </div>
+          ${
+            rebUsd > 0
+              ? `
+            <div class="stacked-bar" style="margin-top:3px;">
+              <div class="bar-seg" style="width:${causedPct.toFixed(1)}%;background:var(--good);"></div>
+              <div class="bar-seg" style="width:${wfPct.toFixed(1)}%;background:var(--solar);"></div>
+            </div>
+            <div class="invoice-row" style="font-size:11.5px;">
+              <span style="color:var(--good);font-weight:600;">${causedPct.toFixed(0)}% net-new</span>
+              <span style="color:var(--warn);font-weight:600;">${wfPct.toFixed(0)}% windfall</span>
+            </div>`
+              : `<div style="font-size:11.5px;color:var(--good);font-weight:600;margin-top:2px;">$0 public spend · Zero windfall leakage</div>`
+          }
+        </div>
 
-        <div class="mt-2.5 p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs space-y-1">
-          <div class="font-semibold text-[var(--foreground)]">Local Additionality (What Incentives Buy Here)</div>
-          <div class="flex justify-between text-[var(--muted-foreground)]">
-            <span>Without Program ($0):</span>
-            <span class="font-mono text-[var(--foreground)]">${Math.round(nZero).toLocaleString()} homes</span>
+        <div class="mini-metrics">
+          <div class="mini-metric">
+            <div class="mini-metric-lbl">Grid Carbon</div>
+            <div class="mini-metric-val">${z[6]} t/yr</div>
           </div>
-          <div class="flex justify-between text-[var(--muted-foreground)]">
-            <span>With Selected Schedule:</span>
-            <span class="font-mono font-semibold text-[var(--foreground)]">${Math.round(nInst).toLocaleString()} homes (+${Math.round(nAdd).toLocaleString()} caused)</span>
+          <div class="mini-metric">
+            <div class="mini-metric-lbl">Med. Income</div>
+            <div class="mini-metric-val">$${Math.round(z[10] / 1000)}k</div>
           </div>
-          <div class="flex justify-between text-[var(--muted-foreground)]">
-            <span>Local Windfall Share:</span>
-            <span class="font-mono text-[var(--foreground)]">${totUsd > 0 ? wfPct.toFixed(0) + "% would install anyway" : "$0 public spend"}</span>
+          <div class="mini-metric">
+            <div class="mini-metric-lbl">Elec. Rate</div>
+            <div class="mini-metric-val">$${z[14].toFixed(2)}/kWh</div>
           </div>
         </div>
 
-        <div class="mt-2.5 grid grid-cols-2 gap-2 text-xs">
-          <div class="p-2 rounded border border-[var(--border)]">
-            <div class="text-[var(--muted-foreground)]">Grid Carbon (${z[15]})</div>
-            <div class="font-semibold mt-0.5">${z[6]} tCO2/yr · ${z[5]} kg/MWh</div>
-          </div>
-          <div class="p-2 rounded border border-[var(--border)]">
-            <div class="text-[var(--muted-foreground)]">Income &amp; Rate</div>
-            <div class="font-semibold mt-0.5">$${z[10].toLocaleString()} · $${z[14].toFixed(2)}/kWh</div>
-          </div>
-        </div>
-
-        <p class="mt-2.5 text-xs text-[var(--muted-foreground)] leading-relaxed">${rationale}</p>
+        <p class="receipt-rationale">${rationale}</p>
       `;
     }
 
     function renderDistributionalCard() {
       const box = el("distributional-breakdown-body");
-      if (!box || !activePolicyResult || !baselinePolicyResult) return;
+      if (!box || !activeResult || !baselineResult) return;
+      const act = activeResult.evaluation;
+      const base = baselineResult.evaluation;
+      const actName = activeResult.planDef.name;
+      const baseName = optMod.POLICY_PLANS[state.baselineId].name;
+      const showBase = state.planId !== state.baselineId && base.totalSpendUsd > 1;
 
-      const act = activePolicyResult.evaluation;
-      const base = baselinePolicyResult.evaluation;
-      const actName = activePolicyResult.planDef.shortName;
-      const baseName = optMod.POLICY_PLANS[state.baselineId].shortName;
-
-      const buildWindfallBar = (label, ev) => {
+      const wfBar = (label, ev) => {
         const caused = Math.max(0, Math.min(100, 100 - ev.windfallDollarPct));
         const wf = Math.max(0, Math.min(100, ev.windfallDollarPct));
         return `
-          <div class="space-y-1">
-            <div class="flex justify-between text-xs">
-              <span class="font-medium">${label}</span>
-              <span class="text-[var(--muted-foreground)] font-mono">${caused.toFixed(0)}% Net-New · ${wf.toFixed(0)}% Windfall</span>
+          <div class="bar-group">
+            <div class="bar-head">
+              <span style="font-weight:600;">${label}</span>
+              <span class="mono" style="color:var(--ink-muted);">${caused.toFixed(0)}% Net-New · ${wf.toFixed(0)}% Windfall</span>
             </div>
-            <div class="w-full h-3 rounded-full overflow-hidden flex bg-[var(--secondary)] border border-[var(--border)]">
-              <div style="width:${caused.toFixed(1)}%" class="bg-emerald-600 h-full" title="Causes new installations: ${caused.toFixed(1)}%"></div>
-              <div style="width:${wf.toFixed(1)}%" class="bg-amber-500/75 h-full" title="Windfall (would install anyway): ${wf.toFixed(1)}%"></div>
+            <div class="stacked-bar">
+              <div class="bar-seg" style="width:${caused.toFixed(1)}%;background:var(--good);"></div>
+              <div class="bar-seg" style="width:${wf.toFixed(1)}%;background:var(--solar);"></div>
             </div>
           </div>`;
       };
 
-      const buildCohortBar = (label, ev) => {
+      const cohortBar = (label, ev) => {
         const [q1, q2, q3, q4] = ev.cohortSpendSharePct;
         return `
-          <div class="space-y-1">
-            <div class="flex justify-between text-xs">
-              <span class="font-medium">${label}</span>
-              <span class="text-[var(--muted-foreground)] font-mono">${(q1 + q2).toFixed(0)}% to &lt;$75k homes</span>
+          <div class="bar-group">
+            <div class="bar-head">
+              <span style="font-weight:600;">${label}</span>
+              <span class="mono" style="color:var(--ink-muted);">${(q1 + q2).toFixed(0)}% to &lt;$75k</span>
             </div>
-            <div class="w-full h-3 rounded-full overflow-hidden flex bg-[var(--secondary)] border border-[var(--border)]">
-              <div style="width:${q1.toFixed(1)}%" class="bg-orange-600 h-full" title="<$35k: ${q1.toFixed(1)}%"></div>
-              <div style="width:${q2.toFixed(1)}%" class="bg-amber-500 h-full" title="$35k-$75k: ${q2.toFixed(1)}%"></div>
-              <div style="width:${q3.toFixed(1)}%" class="bg-teal-600 h-full" title="$75k-$150k: ${q3.toFixed(1)}%"></div>
-              <div style="width:${q4.toFixed(1)}%" class="bg-blue-600 h-full" title="$150k+: ${q4.toFixed(1)}%"></div>
+            <div class="stacked-bar">
+              <div class="bar-seg" style="width:${q1.toFixed(1)}%;background:#c2410c;"></div>
+              <div class="bar-seg" style="width:${q2.toFixed(1)}%;background:#d97706;"></div>
+              <div class="bar-seg" style="width:${q3.toFixed(1)}%;background:#0f766e;"></div>
+              <div class="bar-seg" style="width:${q4.toFixed(1)}%;background:#0284c7;"></div>
             </div>
           </div>`;
       };
 
       box.innerHTML = `
-        <div class="space-y-2">
-          <div class="text-xs font-semibold text-[var(--muted-foreground)]">A. Additionality vs. Windfall Spending</div>
-          ${buildWindfallBar(actName + " (Selected)", act)}
-          ${state.planId !== state.baselineId ? buildWindfallBar(baseName + " (Baseline)", base) : ""}
+        <div class="stack" style="gap:9px;">
+          <div class="ctrl-label">A. Net-New Additionality vs. Windfall</div>
+          ${wfBar(actName, act)}
+          ${showBase ? wfBar(baseName + " (Baseline)", base) : ""}
         </div>
 
-        <div class="pt-2 border-t border-[var(--border)] space-y-2">
-          <div class="text-xs font-semibold text-[var(--muted-foreground)]">B. Share of Program Dollars by Household Income</div>
-          ${buildCohortBar(actName + " (Selected)", act)}
-          ${state.planId !== state.baselineId ? buildCohortBar(baseName + " (Baseline)", base) : ""}
-          <div class="flex items-center gap-3 flex-wrap pt-1 text-xs text-[var(--muted-foreground)]">
-            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-orange-600 inline-block"></span>&lt;$35k (${act.cohortSpendSharePct[0].toFixed(0)}%)</span>
-            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block"></span>$35–75k (${act.cohortSpendSharePct[1].toFixed(0)}%)</span>
-            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-teal-600 inline-block"></span>$75–150k (${act.cohortSpendSharePct[2].toFixed(0)}%)</span>
-            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-blue-600 inline-block"></span>$150k+ (${act.cohortSpendSharePct[3].toFixed(0)}%)</span>
+        <div class="stack" style="gap:9px;padding-top:12px;border-top:1px solid var(--border);">
+          <div class="ctrl-label">B. Share of Dollars by Household Income</div>
+          ${cohortBar(actName, act)}
+          ${showBase ? cohortBar(baseName + " (Baseline)", base) : ""}
+          <div class="legend-inline">
+            <span class="legend-item"><span class="legend-dot" style="background:#c2410c;"></span>&lt;$35k (${act.cohortSpendSharePct[0].toFixed(0)}%)</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#d97706;"></span>$35–75k (${act.cohortSpendSharePct[1].toFixed(0)}%)</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#0f766e;"></span>$75–150k (${act.cohortSpendSharePct[2].toFixed(0)}%)</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#0284c7;"></span>$150k+ (${act.cohortSpendSharePct[3].toFixed(0)}%)</span>
           </div>
         </div>
       `;
     }
 
     function renderBehaviorView() {
-      if (stressDirty || !cachedStressRows) {
-        cachedStressRows = optMod.stressTestAcrossBehaviors(
-          data,
-          activePolicyResult,
-          state.filterStateIdx,
-          state.annualReprice
-        );
-        stressDirty = false;
-      }
+      // 4 clickable model cards
+      const cardsGrid = el("behavior-cards-grid");
+      if (cardsGrid) {
+        cardsGrid.innerHTML = behMod.BEHAVIOR_ORDER.map((id) => {
+          const m = behMod.BEHAVIOR_MODELS[id];
+          const isAct = state.behaviorId === id;
+          return `
+            <button type="button" class="beh-card ${isAct ? "is-active" : ""}" data-beh-card="${id}">
+              <div class="beh-card-head">
+                <span class="beh-id-pill">${m.id}</span>
+                ${isAct ? `<span class="pill pill-accent">Active Plan</span>` : `<span style="font-size:11px;color:var(--ink-muted);">${m.axis}</span>`}
+              </div>
+              <div class="beh-card-title">${m.shortName}</div>
+              <div class="beh-card-desc">${m.driver}</div>
+            </button>`;
+        }).join("");
 
-      const targetSpendB = activePolicyResult.evaluation.totalSpendB;
-      chartsMod.drawBehaviorStressChart(el("chart-behavior-stress"), cachedStressRows, targetSpendB);
-      chartsMod.drawHouseholdCurveChart(el("chart-household-curve"), data, state.selectedZipIdx, activePolicyResult);
-
-      const statusPill = el("reprice-status-pill");
-      if (statusPill) {
-        if (state.annualReprice && activePolicyResult.planDef.isDynamic) {
-          statusPill.textContent = "Annual Re-Pricing ON: Tiers adjust after Year 1 to protect fixed budget";
-          statusPill.className = "text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
-        } else {
-          statusPill.textContent = "Annual Re-Pricing OFF: Fixed 5-year dollar rates (spend varies with uptake)";
-          statusPill.className = "text-xs font-medium px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300";
-        }
-      }
-
-      const tbody = el("behavior-matrix-tbody");
-      if (tbody) {
-        tbody.innerHTML = cachedStressRows
-          .map((r) => {
-            const meta = behMod.BEHAVIOR_MODELS[r.behaviorId];
-            const activeBadge = r.isAssumedModel
-              ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-blue-600 text-white text-xs">Planning Model</span>`
-              : "";
-            const realStr = fmtMoneyAdaptive(r.totalSpendB * 1e9);
-            const lockStr = fmtMoneyAdaptive(r.lockedSpendB * 1e9);
-            const spendCell =
-              state.annualReprice && Math.abs(r.totalSpendB - r.lockedSpendB) > 0.02 * Math.max(0.01, r.lockedSpendB)
-                ? `<span class="font-semibold text-emerald-600 dark:text-emerald-400">${realStr}</span> <span class="text-[var(--muted-foreground)]">(was ${lockStr})</span>`
-                : `<span>${realStr}</span>`;
-
-            return `
-              <tr class="border-b border-[var(--border)] hover:bg-[var(--secondary)]/40 cursor-pointer ${r.isAssumedModel ? "bg-blue-500/5" : ""}" data-select-beh="${r.behaviorId}">
-                <td class="py-2.5 px-3">
-                  <div class="font-semibold text-xs">${meta.analystLabel}${activeBadge}</div>
-                  <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${meta.citation}</div>
-                </td>
-                <td class="py-2.5 px-2 text-right font-mono text-xs">${fmtCountAdaptive(r.newInstalls)}</td>
-                <td class="py-2.5 px-2 text-right font-mono text-xs font-semibold">+${fmtCountAdaptive(r.additionalInstalls)}</td>
-                <td class="py-2.5 px-2 text-right font-mono text-xs">${r.costPerAddedInstallUsd > 0 ? "$" + Math.round(r.costPerAddedInstallUsd).toLocaleString() : "—"}</td>
-                <td class="py-2.5 px-2 text-right font-mono text-xs">${r.windfallDollarPct.toFixed(0)}%</td>
-                <td class="py-2.5 px-2 text-right font-mono text-xs">${r.lmiHouseholdSharePct.toFixed(1)}%</td>
-                <td class="py-2.5 px-2 text-right font-mono text-xs">${r.netCostPerAddTonUsd > 0 ? "$" + Math.round(r.netCostPerAddTonUsd) + "/t" : "—"}</td>
-                <td class="py-2.5 px-3 text-right font-mono text-xs">${spendCell}</td>
-              </tr>
-            `;
-          })
-          .join("");
-
-        tbody.querySelectorAll("[data-select-beh]").forEach((row) => {
-          row.addEventListener("click", () => {
-            state.behaviorId = row.getAttribute("data-select-beh");
+        cardsGrid.querySelectorAll("[data-beh-card]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.behaviorId = btn.getAttribute("data-beh-card");
             state.activePreset = null;
-            el("ctrl-behavior").value = state.behaviorId;
-            syncPresetPills();
+            syncAllControls();
             updateDashboard();
           });
         });
       }
 
-      const activeMeta = behMod.BEHAVIOR_MODELS[state.behaviorId];
-      const detailEl = el("behavior-model-explainer");
-      if (detailEl && activeMeta) {
-        detailEl.innerHTML = `
-          <div class="flex items-center justify-between flex-wrap gap-2">
-            <span class="font-semibold text-sm">Active Planning Assumption: ${activeMeta.analystLabel}</span>
-            <span class="px-2 py-0.5 rounded-full text-xs bg-[var(--secondary)] text-[var(--muted-foreground)]">${activeMeta.citation}</span>
-          </div>
-          <p class="mt-1.5 text-xs text-[var(--muted-foreground)] leading-relaxed">${activeMeta.summary}</p>
-          <p class="mt-1 text-xs"><strong class="text-[var(--foreground)]">Why It Matters for Ratepayers &amp; Siting:</strong> <span class="text-[var(--muted-foreground)]">${activeMeta.blindSpot}</span></p>
-        `;
+      // Robust button state
+      const robustBtn = el("btn-activate-robust");
+      if (robustBtn) {
+        const isRobust = state.planId === "behavior_robust";
+        robustBtn.textContent = isRobust ? "✓ Behavior-Robust Active" : "Apply Behavior-Robust Hedge";
+        robustBtn.className = isRobust ? "btn" : "btn btn-primary";
+      }
+
+      if (stressDirty || !stressRows) {
+        stressRows = optMod.stressTestAcrossBehaviors(data, activeResult, state.filterStateIdx, state.annualReprice);
+        stressDirty = false;
+      }
+
+      const targetBudgetB = activeResult.evaluation.totalSpendB;
+      chartsMod.drawBehaviorStressChart(el("chart-behavior-stress"), stressRows, targetBudgetB, state.annualReprice);
+      chartsMod.drawHouseholdCurveChart(el("chart-household-curve"), data, state.selectedZipIdx, activeResult);
+
+      const statusPill = el("reprice-status-pill");
+      if (statusPill) {
+        if (state.annualReprice && activeResult.planDef.isDynamic) {
+          statusPill.textContent = "Damped Annual Re-Pricing ON (±20%/yr)";
+          statusPill.className = "pill pill-good";
+        } else {
+          statusPill.textContent = "Locked 5-Yr Schedule (No Annual Adjustment)";
+          statusPill.className = "pill pill-warn";
+        }
+      }
+
+      const tbody = el("behavior-matrix-tbody");
+      if (tbody) {
+        tbody.innerHTML = stressRows
+          .map((r) => {
+            const meta = behMod.BEHAVIOR_MODELS[r.behaviorId];
+            const realStr = fmtMoney(r.totalSpendUsd);
+            const lockStr = fmtMoney(r.lockedSpendUsd);
+            const isOver = targetBudgetB > 0.01 && r.totalSpendB > targetBudgetB * 1.10;
+            const changed = state.annualReprice && Math.abs(r.totalSpendUsd - r.lockedSpendUsd) > 0.025 * Math.max(1e6, r.lockedSpendUsd);
+
+            const multTrail = changed
+              ? `<div class="mono" style="font-size:11px;color:var(--ink-muted);margin-top:2px;">r: ${r.annualMultipliers.map((m) => m.toFixed(2)).join("→")}</div>`
+              : "";
+
+            const spendCell = changed
+              ? `<span style="font-weight:700;color:var(--good);">${realStr}</span> <span style="color:var(--ink-muted);">(was ${lockStr})</span>${multTrail}`
+              : `<span style="font-weight:700;color:${isOver ? "var(--danger)" : "var(--ink)"};">${realStr}</span>`;
+
+            const regretCls = r.regretPct <= 10 ? "pill-good" : "pill-warn";
+
+            return `
+              <tr class="${r.isPlanningModel ? "is-highlighted" : ""}" data-select-beh="${r.behaviorId}">
+                <td>
+                  <div style="font-weight:700;">${meta.label} ${r.isPlanningModel ? `<span class="pill pill-accent" style="margin-left:6px;">Planning</span>` : ""}</div>
+                  <div style="font-size:11.5px;color:var(--ink-muted);margin-top:1px;">${meta.citation}</div>
+                </td>
+                <td class="num" style="font-weight:700;">+${fmtCountExact(r.additionalInstalls)}</td>
+                <td class="num">${r.costPerAddedInstallUsd > 0 ? "$" + Math.round(r.costPerAddedInstallUsd).toLocaleString() : "—"}</td>
+                <td class="num">${r.windfallDollarPct.toFixed(0)}%</td>
+                <td class="num"><span class="pill ${regretCls}">${r.regretPct.toFixed(1)}%</span></td>
+                <td class="num">${r.netCostPerAddTonUsd > 0 ? "$" + Math.round(r.netCostPerAddTonUsd) + "/t" : "—"}</td>
+                <td class="num">${spendCell}</td>
+              </tr>`;
+          })
+          .join("");
+
+        tbody.querySelectorAll("[data-select-beh]").forEach((tr) => {
+          tr.addEventListener("click", () => {
+            state.behaviorId = tr.getAttribute("data-select-beh");
+            state.activePreset = null;
+            syncAllControls();
+            updateDashboard();
+          });
+        });
       }
     }
 
     function renderStatesTable() {
-      const tbody = el("states-compact-tbody");
-      if (!tbody || !activePolicyResult) return;
+      const tbody = el("states-ledger-tbody");
+      if (!tbody || !activeResult) return;
+
+      // Sync active column sort arrows
+      document.querySelectorAll("[data-sort-state]").forEach((th) => {
+        const k = th.getAttribute("data-sort-state");
+        const baseLbl = th.getAttribute("data-label") || th.textContent.replace(/\s*[↕↑↓]$/, "");
+        const isActive = k === state.stateSortKey;
+        th.classList.toggle("is-sorted", isActive);
+        th.textContent = `${baseLbl} ${isActive ? (state.stateSortAsc ? "↑" : "↓") : "↕"}`;
+      });
 
       const q = (state.stateSearchQuery || "").trim().toLowerCase();
-      let rows = activePolicyResult.evaluation.stateBreakdown.filter((r) => {
+      let rows = activeResult.evaluation.stateBreakdown.filter((r) => {
         if (!q) return true;
         return r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q);
       });
@@ -734,19 +734,17 @@
       tbody.innerHTML = rows
         .map(
           (r) => `
-        <tr class="border-b border-[var(--border)] hover:bg-[var(--secondary)]/50 cursor-pointer ${state.filterStateIdx === r.stateIdx ? "bg-blue-500/10" : ""}" data-state-row="${r.stateIdx}">
-          <td class="py-2 px-3 font-medium text-xs">${r.name} <span class="text-[var(--muted-foreground)]">(${r.code})</span></td>
-          <td class="py-2 px-2 text-right font-mono text-xs font-semibold">$${Math.round(r.avgIncentiveUsd).toLocaleString()}</td>
-          <td class="py-2 px-2 text-right font-mono text-xs">${r.fmapSharePct.toFixed(0)}% / ${(100 - r.fmapSharePct).toFixed(0)}%</td>
-          <td class="py-2 px-2 text-right font-mono text-xs">$${r.fedSpendM.toFixed(0)}M</td>
-          <td class="py-2 px-2 text-right font-mono text-xs">$${r.stateSpendM.toFixed(0)}M</td>
-          <td class="py-2 px-2 text-right font-mono text-xs">$${r.ratepayerBillMonthlyUsd.toFixed(2)}/mo</td>
-          <td class="py-2 px-2 text-right font-mono text-xs">${Math.round(r.newInstalls).toLocaleString()}</td>
-          <td class="py-2 px-2 text-right font-mono text-xs font-semibold">+${Math.round(r.additionalInstalls).toLocaleString()}</td>
-          <td class="py-2 px-2 text-right font-mono text-xs">${r.costPerAddedUsd > 0 ? "$" + Math.round(r.costPerAddedUsd).toLocaleString() : "—"}</td>
-          <td class="py-2 px-2 text-right font-mono text-xs">${r.lmiSharePct.toFixed(1)}%</td>
-          <td class="py-2 px-3 text-right font-mono text-xs">${r.netCostPerTonUsd > 0 ? "$" + Math.round(r.netCostPerTonUsd) : "—"}</td>
-        </tr>`
+          <tr class="${state.filterStateIdx === r.stateIdx ? "is-highlighted" : ""}" data-state-row="${r.stateIdx}">
+            <td style="font-weight:600;">${r.name} <span style="color:var(--ink-muted);font-weight:500;">(${r.code})</span></td>
+            <td class="num" style="font-weight:700;">$${Math.round(r.avgRebateUsd).toLocaleString()}</td>
+            <td class="num">$${Math.round(r.totalSpendM).toLocaleString()}M</td>
+            <td class="num">$${r.ratepayerBillMonthlyUsd.toFixed(2)}/mo</td>
+            <td class="num" style="font-weight:700;">+${Math.round(r.additionalInstalls).toLocaleString()}</td>
+            <td class="num">${r.costPerAddedUsd > 0 ? "$" + Math.round(r.costPerAddedUsd).toLocaleString() : "—"}</td>
+            <td class="num">${r.windfallDollarPct.toFixed(0)}%</td>
+            <td class="num">${r.lmiSharePct.toFixed(0)}%</td>
+            <td class="num">${r.netCostPerTonUsd > 0 ? "$" + Math.round(r.netCostPerTonUsd) : "—"}</td>
+          </tr>`
         )
         .join("");
 
@@ -755,31 +753,38 @@
           const idx = Number(tr.getAttribute("data-state-row"));
           selectStateScope(state.filterStateIdx === idx ? null : idx);
           state.activeTab = "map";
-          syncTabButtons();
+          syncAllControls();
           updateDashboard();
         });
       });
     }
 
-    function renderActiveTabVisuals() {
+    function renderActiveTab() {
       if (state.activeTab === "map") {
-        mapInstance.update(data, activePolicyResult, {
+        mapInstance.update(data, activeResult, {
           colorMode: state.mapColorMode,
           filterStateIdx: state.filterStateIdx,
-          selectedZipIdx: state.selectedZipIdx
+          selectedZipIdx: state.selectedZipIdx,
+          highlightTier: state.pinnedTier
         });
-        renderMapLegendAndTiers();
+        renderMapChromeAndTiers();
         renderZipReceipt();
       } else if (state.activeTab === "objectives") {
         ensureBenchmarks();
         renderDistributionalCard();
-        chartsMod.drawParetoChart(el("chart-pareto"), benchmarkSuite, activePolicyResult, state.paretoAxisMode);
+        paretoHits = chartsMod.drawParetoChart(
+          el("chart-pareto"),
+          benchmarkSuite,
+          activeResult,
+          state.paretoAxisMode,
+          hoveredParetoId
+        );
         chartsMod.drawTrajectoryChart(
           el("chart-trajectory"),
-          activePolicyResult.evaluation,
-          baselinePolicyResult ? baselinePolicyResult.evaluation : null,
-          activePolicyResult.planDef.shortName,
-          optMod.POLICY_PLANS[state.baselineId].shortName,
+          activeResult.evaluation,
+          baselineResult ? baselineResult.evaluation : null,
+          activeResult.planDef.name,
+          optMod.POLICY_PLANS[state.baselineId].name,
           state.trajectoryMetricMode
         );
       } else if (state.activeTab === "behavior") {
@@ -791,19 +796,16 @@
 
     function updateDashboard() {
       computeCore();
-      renderExecutiveTakeaway();
+      renderTakeaway();
       renderKpis();
-      renderActiveTabVisuals();
+      renderActiveTab();
     }
 
     function selectStateScope(nextStateIdx) {
       state.filterStateIdx = nextStateIdx;
-      el("ctrl-state-filter").value = nextStateIdx === null ? "ALL" : String(nextStateIdx);
+      state.pinnedTier = null;
       if (nextStateIdx !== null) {
-        if (state.coordMode === "standalone_state") {
-          state.stateBudgetM = optMod.getDefaultStateBudgetM(data, nextStateIdx);
-        }
-        // Pick largest-household ZIP in that state if current selected ZIP is outside it
+        state.stateBudgetM = optMod.getDefaultStateBudgetM(data, nextStateIdx);
         if (data.zips[state.selectedZipIdx][1] !== nextStateIdx) {
           let bestIdx = state.selectedZipIdx;
           let maxHH = -1;
@@ -819,211 +821,121 @@
     }
 
     function applyPreset(presetId) {
-      // Start clean from defaults
       Object.assign(state, { ...DEFAULT_STATE, weights: { ...DEFAULT_STATE.weights } });
       state.activePreset = presetId;
 
-      if (presetId === "ma_standalone") {
-        const maIdx = stateCodeToIdx.get("MA");
-        state.filterStateIdx = maIdx;
-        state.coordMode = "standalone_state";
+      if (presetId === "ma") {
+        state.filterStateIdx = stateCodeToIdx.get("MA");
         state.stateBudgetM = 420;
-        state.planId = "balanced_compact";
-        state.vehicle = "pos_rebate";
-        state.tierCount = 5;
-        state.baselineId = "equal_budget_flat";
         state.selectedZipIdx = zipCodeToIdx.get("01104") ?? defaultZipIdx;
         state.activeTab = "map";
-      } else if (presetId === "il_standalone") {
-        const ilIdx = stateCodeToIdx.get("IL");
-        state.filterStateIdx = ilIdx;
-        state.coordMode = "standalone_state";
+      } else if (presetId === "il") {
+        state.filterStateIdx = stateCodeToIdx.get("IL");
         state.stateBudgetM = 550;
-        state.planId = "balanced_compact";
-        state.vehicle = "pos_rebate";
-        state.tierCount = 5;
-        state.baselineId = "equal_budget_flat";
         state.selectedZipIdx = zipCodeToIdx.get("60623") ?? defaultZipIdx;
         state.activeTab = "map";
-      } else if (presetId === "wv_coal_lmi") {
-        const wvIdx = stateCodeToIdx.get("WV");
-        state.filterStateIdx = wvIdx;
-        state.coordMode = "compact_fmap";
-        state.budgetCapB = 15.2;
-        state.planId = "balanced_compact";
-        state.vehicle = "pos_lmi_finance";
-        state.tierCount = 5;
-        state.baselineId = "equal_budget_flat";
+      } else if (presetId === "wv") {
+        state.filterStateIdx = stateCodeToIdx.get("WV");
+        state.stateBudgetM = 95;
         state.selectedZipIdx = zipCodeToIdx.get("25301") ?? defaultZipIdx;
         state.activeTab = "map";
-      } else if (presetId === "robust_stress") {
+      } else if (presetId === "robust") {
         state.filterStateIdx = null;
-        state.coordMode = "compact_fmap";
         state.budgetCapB = 15.2;
         state.planId = "behavior_robust";
-        state.vehicle = "pos_rebate";
-        state.tierCount = 5;
         state.annualReprice = true;
-        state.baselineId = "equal_budget_flat";
         state.activeTab = "behavior";
       }
 
-      syncAllControlsToState();
+      syncAllControls();
       updateDashboard();
     }
 
-    // Guide & Theme & Reset Controls
-    el("btn-toggle-guide").addEventListener("click", () => {
-      el("quick-guide-drawer").classList.toggle("hidden");
-    });
-    el("btn-close-guide").addEventListener("click", () => {
-      el("quick-guide-drawer").classList.add("hidden");
-    });
+    // Header actions
+    el("btn-toggle-guide").addEventListener("click", () => el("quick-guide-drawer").classList.toggle("hidden"));
+    el("btn-close-guide").addEventListener("click", () => el("quick-guide-drawer").classList.add("hidden"));
     el("btn-theme-toggle").addEventListener("click", () => {
-      const root = document.documentElement;
-      const currentlyLight = mapMod.isLightTheme();
-      root.classList.remove("light", "dark");
-      root.classList.add(currentlyLight ? "dark" : "light");
-      renderActiveTabVisuals();
+      const dark = document.documentElement.classList.toggle("dark");
+      el("btn-theme-toggle").textContent = dark ? "Light" : "Dark";
+      renderActiveTab();
     });
-    el("btn-reset-all").addEventListener("click", () => {
-      applyPreset("national_compact");
-    });
+    el("btn-reset-all").addEventListener("click", () => applyPreset("national"));
 
+    // Quick-start chips
     document.querySelectorAll("[data-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        applyPreset(btn.getAttribute("data-preset"));
-      });
+      btn.addEventListener("click", () => applyPreset(btn.getAttribute("data-preset")));
     });
 
-    // Primary Control Deck Listeners
-    el("ctrl-state-filter").addEventListener("change", (e) => {
+    // Core 4 Controls
+    el("ctrl-scope").addEventListener("change", (e) => {
       state.activePreset = null;
-      const v = e.target.value;
-      selectStateScope(v === "ALL" ? null : parseInt(v, 10));
-      syncPresetPills();
+      selectStateScope(e.target.value === "ALL" ? null : parseInt(e.target.value, 10));
+      syncAllControls();
       updateDashboard();
     });
 
     el("ctrl-plan").addEventListener("change", (e) => {
       state.activePreset = null;
+      state.pinnedTier = null;
       state.planId = e.target.value;
       const pDef = optMod.POLICY_PLANS[state.planId];
-      if (pDef && pDef.weights) {
-        state.weights = { ...pDef.weights };
-      }
-      if (!pDef.isDynamic && state.coordMode !== "standalone_state") {
-        state.coordMode = "uncoordinated_dsire";
-        el("ctrl-coord-mode").value = "uncoordinated_dsire";
-      } else if (pDef.isDynamic && state.coordMode === "uncoordinated_dsire" && state.filterStateIdx === null) {
-        state.coordMode = "compact_fmap";
-        el("ctrl-coord-mode").value = "compact_fmap";
-      }
-      syncAllControlsToState();
-      updateDashboard();
-    });
-
-    el("ctrl-vehicle").addEventListener("change", (e) => {
-      state.activePreset = null;
-      state.vehicle = e.target.value;
-      syncPresetPills();
+      if (pDef && pDef.weights) state.weights = { ...pDef.weights };
+      syncAllControls();
       updateDashboard();
     });
 
     el("ctrl-budget").addEventListener("input", (e) => {
       state.activePreset = null;
-      if (isStateStandaloneMode()) {
-        state.stateBudgetM = parseFloat(e.target.value);
-      } else {
-        state.budgetCapB = parseFloat(e.target.value);
-      }
-      syncPresetPills();
-      updateDashboard();
-    });
-
-    el("ctrl-coord-mode").addEventListener("change", (e) => {
-      state.activePreset = null;
-      state.coordMode = e.target.value;
-      if (isStateStandaloneMode()) {
-        state.stateBudgetM = optMod.getDefaultStateBudgetM(data, state.filterStateIdx);
-      }
-      syncAllControlsToState();
-      updateDashboard();
-    });
-
-    el("ctrl-tier-count").addEventListener("change", (e) => {
-      state.activePreset = null;
-      state.tierCount = parseInt(e.target.value, 10);
-      syncPresetPills();
+      if (state.filterStateIdx !== null) state.stateBudgetM = parseFloat(e.target.value);
+      else state.budgetCapB = parseFloat(e.target.value);
+      document.querySelectorAll("[data-preset]").forEach((b) => b.classList.remove("is-active"));
       updateDashboard();
     });
 
     el("ctrl-behavior").addEventListener("change", (e) => {
       state.activePreset = null;
       state.behaviorId = e.target.value;
-      syncPresetPills();
+      syncAllControls();
       updateDashboard();
     });
 
     el("ctrl-baseline").addEventListener("change", (e) => {
-      state.activePreset = null;
       state.baselineId = e.target.value;
-      syncPresetPills();
       updateDashboard();
     });
 
-    const syncRepriceToggle = (checked) => {
-      state.annualReprice = checked;
-      el("ctrl-annual-reprice").checked = checked;
-      if (el("ctrl-annual-reprice-tab3")) {
-        el("ctrl-annual-reprice-tab3").checked = checked;
-      }
-      stressDirty = true;
-      if (state.activeTab === "behavior") {
-        renderBehaviorView();
-      }
-    };
-
-    el("ctrl-annual-reprice").addEventListener("change", (e) => syncRepriceToggle(e.target.checked));
-    if (el("ctrl-annual-reprice-tab3")) {
-      el("ctrl-annual-reprice-tab3").addEventListener("change", (e) => syncRepriceToggle(e.target.checked));
-    }
-
-    if (el("btn-activate-robust")) {
-      el("btn-activate-robust").addEventListener("click", () => {
+    // Tier Segmented Buttons
+    document.querySelectorAll("[data-tiers]").forEach((btn) => {
+      btn.addEventListener("click", () => {
         state.activePreset = null;
-        state.planId = "behavior_robust";
-        state.annualReprice = true;
-        syncAllControlsToState();
+        state.pinnedTier = null;
+        state.tierCount = parseInt(btn.getAttribute("data-tiers"), 10);
+        syncAllControls();
         updateDashboard();
       });
-    }
-
-    el("btn-reset-state").addEventListener("click", () => {
-      state.activePreset = null;
-      selectStateScope(null);
-      if (state.coordMode === "standalone_state") {
-        state.coordMode = "compact_fmap";
-        el("ctrl-coord-mode").value = "compact_fmap";
-      }
-      syncAllControlsToState();
-      updateDashboard();
     });
 
-    // Tab Navigation
+    // Tabs
     ["map", "objectives", "behavior", "states"].forEach((tab) => {
       el(`tab-btn-${tab}`).addEventListener("click", () => {
         state.activeTab = tab;
-        syncTabButtons();
-        requestAnimationFrame(() => renderActiveTabVisuals());
+        syncAllControls();
+        requestAnimationFrame(() => renderActiveTab());
       });
     });
 
-    // Map Layer & ZIP Search
+    // Map Controls & ZIP Search
+    el("btn-exit-state").addEventListener("click", () => {
+      state.activePreset = null;
+      selectStateScope(null);
+      syncAllControls();
+      updateDashboard();
+    });
+
     el("ctrl-map-layer").addEventListener("change", (e) => {
       state.mapColorMode = e.target.value;
       mapInstance.setColorMode(state.mapColorMode);
-      renderMapLegendAndTiers();
+      renderMapChromeAndTiers();
     });
 
     const handleZipSearch = () => {
@@ -1034,20 +946,16 @@
         const zIdx = zipCodeToIdx.get(padded);
         state.selectedZipIdx = zIdx;
         if (state.filterStateIdx !== null && data.zips[zIdx][1] !== state.filterStateIdx) {
-          // Switch scope cleanly if user searches a ZIP in another state
-          selectStateScope(isStateStandaloneMode() ? data.zips[zIdx][1] : null);
+          selectStateScope(data.zips[zIdx][1]);
           state.selectedZipIdx = zIdx;
-          syncAllControlsToState();
+          syncAllControls();
           updateDashboard();
           return;
         }
         mapInstance.setSelectedZip(zIdx);
         renderZipReceipt();
-        if (state.activeTab === "behavior") {
-          chartsMod.drawHouseholdCurveChart(el("chart-household-curve"), data, state.selectedZipIdx, activePolicyResult);
-        }
       } else {
-        el("zip-receipt-title").textContent = `ZIP ${padded} not in SunSight sample`;
+        el("zip-receipt-title").textContent = `ZIP ${padded} not in dataset`;
       }
     };
 
@@ -1055,7 +963,6 @@
     el("zip-search-input").addEventListener("keydown", (e) => {
       if (e.key === "Enter") handleZipSearch();
     });
-
     document.querySelectorAll("[data-sample-zip]").forEach((btn) => {
       btn.addEventListener("click", () => {
         el("zip-search-input").value = btn.getAttribute("data-sample-zip");
@@ -1063,68 +970,123 @@
       });
     });
 
-    // Priority Sliders & Mechanics in Tab 2
-    ["wCO", "wEG", "wIE", "wRE", "wCE"].forEach((k) => {
+    // Tab 2: Priority Weight Sliders & Interactive Pareto Canvas
+    ["wCO", "wEG", "wIE", "wRE"].forEach((k) => {
       el(`slider-${k}`).addEventListener("input", (e) => {
         state.activePreset = null;
         state.weights[k] = parseInt(e.target.value, 10);
-        el(`val-${k}`).textContent = `${state.weights[k]}%`;
         state.planId = "custom";
-        el("ctrl-plan").value = "custom";
-        syncPresetPills();
+        syncAllControls();
         updateDashboard();
       });
     });
 
-    el("ctrl-fed-share").addEventListener("input", (e) => {
-      state.activePreset = null;
-      state.baseFedShare = parseInt(e.target.value, 10) / 100.0;
-      el("val-fed-share").textContent = `${Math.round(state.baseFedShare * 100)}% Fed / ${Math.round((1 - state.baseFedShare) * 100)}% State`;
-      syncPresetPills();
-      updateDashboard();
-    });
-
-    el("ctrl-temporal").addEventListener("change", (e) => {
-      state.activePreset = null;
-      state.temporalMode = e.target.value;
-      syncPresetPills();
-      updateDashboard();
-    });
-
-    el("ctrl-tariff").addEventListener("input", (e) => {
-      state.activePreset = null;
-      state.deltaCostUsd = parseInt(e.target.value, 10);
-      const sign = state.deltaCostUsd > 0 ? "+" : "";
-      el("val-tariff").textContent = state.deltaCostUsd === 0 ? "$0 ($17.5k)" : `${sign}$${state.deltaCostUsd.toLocaleString()}`;
-      syncPresetPills();
+    el("btn-reset-weights").addEventListener("click", () => {
+      state.planId = "balanced";
+      state.weights = { ...optMod.POLICY_PLANS.balanced.weights };
+      syncAllControls();
       updateDashboard();
     });
 
     el("ctrl-pareto-axis").addEventListener("change", (e) => {
       state.paretoAxisMode = e.target.value;
       ensureBenchmarks();
-      chartsMod.drawParetoChart(el("chart-pareto"), benchmarkSuite, activePolicyResult, state.paretoAxisMode);
+      paretoHits = chartsMod.drawParetoChart(el("chart-pareto"), benchmarkSuite, activeResult, state.paretoAxisMode, hoveredParetoId);
     });
 
     el("ctrl-traj-metric").addEventListener("change", (e) => {
       state.trajectoryMetricMode = e.target.value;
       chartsMod.drawTrajectoryChart(
         el("chart-trajectory"),
-        activePolicyResult.evaluation,
-        baselinePolicyResult ? baselinePolicyResult.evaluation : null,
-        activePolicyResult.planDef.shortName,
-        optMod.POLICY_PLANS[state.baselineId].shortName,
+        activeResult.evaluation,
+        baselineResult ? baselineResult.evaluation : null,
+        activeResult.planDef.name,
+        optMod.POLICY_PLANS[state.baselineId].name,
         state.trajectoryMetricMode
       );
     });
 
-    // State Table Search, Sort & Exports
-    if (el("state-table-search")) {
-      el("state-table-search").addEventListener("input", (e) => {
-        state.stateSearchQuery = e.target.value || "";
-        renderStatesTable();
+    // Pareto interactive hover & click-to-select strategy
+    const paretoCanvas = el("chart-pareto");
+    const paretoTip = el("pareto-tooltip");
+    if (paretoCanvas) {
+      const hitTestPareto = (ev) => {
+        const rect = paretoCanvas.getBoundingClientRect();
+        const mx = ev.clientX - rect.left;
+        const my = ev.clientY - rect.top;
+        let best = null, bestD2 = 225;
+        for (const p of paretoHits) {
+          const d2 = (p.px - mx) ** 2 + (p.py - my) ** 2;
+          if (d2 < bestD2) { bestD2 = d2; best = p; }
+        }
+        return { best, mx, my, rect };
+      };
+
+      paretoCanvas.addEventListener("mousemove", (ev) => {
+        const { best, mx, my, rect } = hitTestPareto(ev);
+        const nextId = best ? best.id : null;
+        if (nextId !== hoveredParetoId) {
+          hoveredParetoId = nextId;
+          paretoCanvas.style.cursor = best ? "pointer" : "default";
+          paretoHits = chartsMod.drawParetoChart(paretoCanvas, benchmarkSuite, activeResult, state.paretoAxisMode, hoveredParetoId);
+        }
+        if (best && paretoTip) {
+          paretoTip.innerHTML = `
+            <div class="tt-head"><span>${best.label}</span><span class="tt-badge">${fmtMoney(best.ev.totalSpendUsd)}</span></div>
+            <div class="tt-grid">
+              <span>Caused Installs</span><span class="tt-val">+${fmtCount(best.ev.additionalInstalls)}</span>
+              <span>Windfall Share</span><span class="tt-val">${best.ev.windfallDollarPct.toFixed(0)}%</span>
+              <span>25-Yr CO₂</span><span class="tt-val">${fmtCo2(best.ev.additionalLifetimeCo2Mt)}</span>
+              <span>LMI $ Share</span><span class="tt-val">${best.ev.lmiSpendSharePct.toFixed(0)}%</span>
+            </div>`;
+          paretoTip.classList.remove("hidden");
+          paretoTip.style.left = `${Math.min(rect.width - 218, Math.max(8, mx + 12))}px`;
+          paretoTip.style.top = `${Math.min(rect.height - 110, Math.max(8, my - 16))}px`;
+        } else if (paretoTip) {
+          paretoTip.classList.add("hidden");
+        }
+      });
+
+      paretoCanvas.addEventListener("mouseleave", () => {
+        hoveredParetoId = null;
+        if (paretoTip) paretoTip.classList.add("hidden");
+        if (state.activeTab === "objectives" && benchmarkSuite) {
+          paretoHits = chartsMod.drawParetoChart(paretoCanvas, benchmarkSuite, activeResult, state.paretoAxisMode, null);
+        }
+      });
+
+      paretoCanvas.addEventListener("click", (ev) => {
+        const { best } = hitTestPareto(ev);
+        if (best && best.id !== "custom" && optMod.POLICY_PLANS[best.id]) {
+          state.activePreset = null;
+          state.planId = best.id;
+          state.weights = { ...optMod.POLICY_PLANS[best.id].weights };
+          syncAllControls();
+          updateDashboard();
+        }
       });
     }
+
+    // Tab 3: Annual Re-Pricing & Behavior-Robust CTA
+    el("ctrl-annual-reprice").addEventListener("change", (e) => {
+      state.annualReprice = e.target.checked;
+      stressDirty = true;
+      if (state.activeTab === "behavior") renderBehaviorView();
+    });
+
+    el("btn-activate-robust").addEventListener("click", () => {
+      state.activePreset = null;
+      state.planId = "behavior_robust";
+      state.annualReprice = true;
+      syncAllControls();
+      updateDashboard();
+    });
+
+    // Tab 4: Search, Sort & Exports
+    el("state-table-search").addEventListener("input", (e) => {
+      state.stateSearchQuery = e.target.value || "";
+      renderStatesTable();
+    });
 
     document.querySelectorAll("[data-sort-state]").forEach((th) => {
       th.addEventListener("click", () => {
@@ -1139,43 +1101,39 @@
     });
 
     el("btn-export-brief").addEventListener("click", () => {
-      const act = activePolicyResult.evaluation;
-      const base = baselinePolicyResult.evaluation;
-      const tiersMd = activePolicyResult.tierSummary
-        .map((t) => `- **${t.label}**: $${t.nominalUsd.toLocaleString()} per system (${t.zipCount.toLocaleString()} ZIP codes)`)
+      const act = activeResult.evaluation;
+      const base = baselineResult.evaluation;
+      const tiersMd = activeResult.tierSummary
+        .map((t) => `- **${t.label}**: $${t.nominalUsd.toLocaleString()}/system (${t.zipCount.toLocaleString()} ZIPs)`)
         .join("\n");
 
-      const brief = [
+      const md = [
         `# Solar Incentive Policy Brief — ${act.scopeLabel}`,
         ``,
-        `- **Strategy**: ${activePolicyResult.planDef.name}`,
-        `- **Delivery Instrument**: ${behMod.DELIVERY_VEHICLES[state.vehicle].name}`,
-        `- **Funding & Governance**: ${optMod.COORDINATION_MODES[state.coordMode].name}`,
-        `- **Planning Behavior Model**: ${behMod.BEHAVIOR_MODELS[state.behaviorId].analystLabel}`,
-        `- **Annual Re-Pricing from Observed Uptake**: ${state.annualReprice ? "Enabled (Protects Fixed Budget)" : "Disabled (Fixed 5-Yr Rates)"}`,
+        `- **Strategy**: ${activeResult.planDef.name}`,
+        `- **Planning Behavior Model**: ${behMod.BEHAVIOR_MODELS[state.behaviorId].fullName} (${state.behaviorId})`,
+        `- **Closed-Loop Annual Re-Pricing**: ${state.annualReprice ? "Enabled" : "Disabled"}`,
         `- **Comparison Baseline**: ${optMod.POLICY_PLANS[state.baselineId].name}`,
         ``,
         `## 5-Year Projected Outcomes (2027–2031)`,
         ``,
-        `| Metric | Selected Policy | Baseline | Difference |`,
+        `| Metric | Selected Schedule | Baseline | Difference |`,
         `| :--- | ---: | ---: | ---: |`,
-        `| Total 5-Yr Program Spend | ${fmtMoneyAdaptive(act.totalSpendUsd)} | ${fmtMoneyAdaptive(base.totalSpendUsd)} | ${fmtMoneyAdaptive(act.totalSpendUsd - base.totalSpendUsd)} |`,
-        `| Non-Solar Ratepayer Bill Impact | $${act.ratepayerBillMonthlyUsd.toFixed(2)}/mo | $${base.ratepayerBillMonthlyUsd.toFixed(2)}/mo | $${(act.ratepayerBillMonthlyUsd - base.ratepayerBillMonthlyUsd).toFixed(2)}/mo |`,
-        `| Total Rooftop Installations | ${Math.round(act.newInstalls).toLocaleString()} | ${Math.round(base.newInstalls).toLocaleString()} | ${Math.round(act.newInstalls - base.newInstalls).toLocaleString()} |`,
-        `| Program-Caused Installations | +${Math.round(act.additionalInstalls).toLocaleString()} | +${Math.round(base.additionalInstalls).toLocaleString()} | ${Math.round(act.additionalInstalls - base.additionalInstalls).toLocaleString()} |`,
-        `| Program Cost per Caused System | $${Math.round(act.costPerAddedInstallUsd).toLocaleString()} | $${Math.round(base.costPerAddedInstallUsd).toLocaleString()} | $${Math.round(act.costPerAddedInstallUsd - base.costPerAddedInstallUsd).toLocaleString()} |`,
-        `| Windfall Share (Would Install Anyway) | ${act.windfallDollarPct.toFixed(1)}% | ${base.windfallDollarPct.toFixed(1)}% | ${(act.windfallDollarPct - base.windfallDollarPct).toFixed(1)} pts |`,
-        `| 25-Yr Carbon Avoided (Caused) | ${fmtCo2Adaptive(act.additionalLifetimeCo2Mt)} | ${fmtCo2Adaptive(base.additionalLifetimeCo2Mt)} | ${fmtCo2Adaptive(act.additionalLifetimeCo2Mt - base.additionalLifetimeCo2Mt)} |`,
-        `| Net Cost per Ton CO2 Avoided | $${Math.round(act.netCostPerAddTonUsd)}/t | $${Math.round(base.netCostPerAddTonUsd)}/t | $${Math.round(act.netCostPerAddTonUsd - base.netCostPerAddTonUsd)}/t |`,
-        `| Lower-Income (<$75k) Dollar Share | ${act.lmiSpendSharePct.toFixed(1)}% | ${base.lmiSpendSharePct.toFixed(1)}% | ${(act.lmiSpendSharePct - base.lmiSpendSharePct).toFixed(1)} pts |`,
+        `| 5-Yr Total Spend | ${fmtMoney(act.totalSpendUsd)} | ${fmtMoney(base.totalSpendUsd)} | ${fmtMoney(act.totalSpendUsd - base.totalSpendUsd)} |`,
+        `| Non-Solar Bill Equivalent | $${act.ratepayerBillMonthlyUsd.toFixed(2)}/mo | $${base.ratepayerBillMonthlyUsd.toFixed(2)}/mo | $${(act.ratepayerBillMonthlyUsd - base.ratepayerBillMonthlyUsd).toFixed(2)}/mo |`,
+        `| Program-Caused Installs | +${fmtCountExact(act.additionalInstalls)} | +${fmtCountExact(base.additionalInstalls)} | ${fmtCountExact(act.additionalInstalls - base.additionalInstalls)} |`,
+        `| Cost per Caused Home | $${Math.round(act.costPerAddedInstallUsd).toLocaleString()} | $${Math.round(base.costPerAddedInstallUsd).toLocaleString()} | $${Math.round(act.costPerAddedInstallUsd - base.costPerAddedInstallUsd).toLocaleString()} |`,
+        `| Windfall Share | ${act.windfallDollarPct.toFixed(1)}% | ${base.windfallDollarPct.toFixed(1)}% | ${(act.windfallDollarPct - base.windfallDollarPct).toFixed(1)} pts |`,
+        `| 25-Yr Induced CO₂ Avoided | ${fmtCo2(act.additionalLifetimeCo2Mt)} | ${fmtCo2(base.additionalLifetimeCo2Mt)} | ${fmtCo2(act.additionalLifetimeCo2Mt - base.additionalLifetimeCo2Mt)} |`,
+        `| Net Abatement Cost | $${Math.round(act.netCostPerAddTonUsd)}/t | $${Math.round(base.netCostPerAddTonUsd)}/t | $${Math.round(act.netCostPerAddTonUsd - base.netCostPerAddTonUsd)}/t |`,
+        `| Lower-Income (<$75k) $ Share | ${act.lmiSpendSharePct.toFixed(1)}% | ${base.lmiSpendSharePct.toFixed(1)}% | ${(act.lmiSpendSharePct - base.lmiSpendSharePct).toFixed(1)} pts |`,
+        `| Income / Racial Equity Parity | ${act.incomeParityPct.toFixed(0)}% / ${act.racialParityPct.toFixed(0)}% | ${base.incomeParityPct.toFixed(0)}% / ${base.racialParityPct.toFixed(0)}% | — |`,
         ``,
-        `## Active Statutory Tier Schedule`,
-        tiersMd,
-        ``,
-        `*Generated by Solar Incentive Policy Planner (UMass Amherst SOLAR Lab · SunSight Data).*`
+        `## Active Statutory Tiers`,
+        tiersMd
       ].join("\n");
 
-      downloadFile(`solar_policy_brief_${act.scopeCode.toLowerCase()}_${state.planId}.md`, brief, "text/markdown;charset=utf-8;");
+      downloadFile(`solar_policy_brief_${act.scopeCode.toLowerCase()}_${state.planId}.md`, md, "text/markdown;charset=utf-8;");
     });
 
     el("btn-export-states").addEventListener("click", () => {
@@ -1183,30 +1141,26 @@
         "StateCode",
         "StateName",
         "ZIPCount",
-        "AvgIncentiveUSD",
-        "FederalSharePct",
-        "FedSpend5Yr_MillionsUSD",
-        "StateUtilitySpend5Yr_MillionsUSD",
-        "NonSolarBillImpact_MonthlyUSD",
+        "AvgRebateUSD",
+        "TotalSpend5Yr_MillionsUSD",
+        "NonSolarBill_MonthlyUSD",
         "TotalNewInstalls5Yr",
-        "ProgramCausedInstalls5Yr",
+        "CausedInstalls5Yr",
         "CostPerCausedInstallUSD",
-        "WindfallDollarSharePct",
-        "LMISharePct",
+        "WindfallSharePct",
+        "LMISpendSharePct",
         "InducedLifetimeCO2_Mt",
         "NetCostPerTonCO2_USD"
       ];
       const lines = [headers.join(",")];
-      activePolicyResult.evaluation.stateBreakdown.forEach((r) => {
+      activeResult.evaluation.stateBreakdown.forEach((r) => {
         lines.push(
           [
             r.code,
             `"${r.name}"`,
             r.zipCount,
-            Math.round(r.avgIncentiveUsd),
-            r.fmapSharePct.toFixed(1),
-            r.fedSpendM.toFixed(2),
-            r.stateSpendM.toFixed(2),
+            Math.round(r.avgRebateUsd),
+            r.totalSpendM.toFixed(2),
             r.ratepayerBillMonthlyUsd.toFixed(2),
             Math.round(r.newInstalls),
             Math.round(r.additionalInstalls),
@@ -1218,7 +1172,7 @@
           ].join(",")
         );
       });
-      downloadFile(`solar_50state_ledger_${state.planId}.csv`, lines.join("\n"), "text/csv;charset=utf-8;");
+      downloadFile(`solar_state_ledger_${state.planId}.csv`, lines.join("\n"), "text/csv;charset=utf-8;");
     });
 
     el("btn-export-zips").addEventListener("click", () => {
@@ -1226,35 +1180,28 @@
         "ZIP",
         "State",
         "TierIndex",
-        "FederalIncentiveUSD",
-        "StateUtilityIncentiveUSD",
-        "TotalIncentiveUSD",
-        "ProjectedInstalls5Yr",
-        "ProgramCausedInstalls5Yr",
+        "UpfrontRebateUSD",
+        "TotalInstalls5Yr",
+        "CausedInstalls5Yr",
         "WindfallSharePct",
-        "GridCO2_kgMWh",
+        "GridCO2_tPerSysYr",
         "MedianIncomeUSD",
         "ElecRate_USDkWh"
       ];
       const lines = [headers.join(",")];
-      const Z = data.zips.length;
-      for (let i = 0; i < Z; i++) {
+      for (let i = 0; i < data.zips.length; i++) {
         const z = data.zips[i];
         if (state.filterStateIdx !== null && z[1] !== state.filterStateIdx) continue;
-        const fed = Math.round(activePolicyResult.fedSchedule[i]);
-        const stSub = Math.round(activePolicyResult.stateSchedule[i]);
         lines.push(
           [
             String(z[0]).padStart(5, "0"),
             data.states[z[1]].code,
-            activePolicyResult.tierIndexPerZip[i],
-            fed,
-            stSub,
-            fed + stSub,
-            activePolicyResult.evaluation.zipInstalls[i].toFixed(1),
-            activePolicyResult.evaluation.zipAdditionalInstalls[i].toFixed(1),
-            activePolicyResult.evaluation.zipWindfallPct[i].toFixed(1),
-            z[5],
+            activeResult.tierIndexPerZip[i],
+            Math.round(activeResult.rebateSchedule[i]),
+            activeResult.evaluation.zipInstalls[i].toFixed(1),
+            activeResult.evaluation.zipAdditionalInstalls[i].toFixed(1),
+            activeResult.evaluation.zipWindfallPct[i].toFixed(1),
+            z[6],
             z[10],
             z[14]
           ].join(",")
@@ -1264,12 +1211,9 @@
       downloadFile(`solar_zip_schedule_${scope}_${state.planId}.csv`, lines.join("\n"), "text/csv;charset=utf-8;");
     });
 
-    const observer = new MutationObserver(() => renderActiveTabVisuals());
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
-    window.addEventListener("resize", () => renderActiveTabVisuals());
-    window.addEventListener("themechange", () => renderActiveTabVisuals());
+    window.addEventListener("resize", () => renderActiveTab());
 
-    syncAllControlsToState();
+    syncAllControls();
     updateDashboard();
   }
 

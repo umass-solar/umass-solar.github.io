@@ -1,23 +1,25 @@
 /**
  * src/ui/charts.js
  * -----------------------------------------------------------------------------
- * High-DPI, theme-adaptive HTML5 Canvas charts for Policy Design Space
- * Trade-Offs, 5-Year Rollout Trajectories (2027-2031), 5-Model Behavioral
- * Stress Testing (with Annual Re-Pricing visualization), and Local Household
- * Income-Cohort Response Curves.
- *
- * Automatically scales units between National ($B / Millions) and Single-State
- * ($M / Thousands) views and strictly enforces >=12px typography.
+ * Interactive, high-DPI HTML5 Canvas visualizations for:
+ *   1. Multi-Objective Pareto Frontier (click any point to switch strategy!)
+ *   2. 5-Year Program Rollout Trajectory (2027-2031, hover readout)
+ *   3. Cross-Behavior Budget Protection Audit (Locked vs. Annual Re-Pricing
+ *      against a dashed Fixed Budget Cap across B1-B4)
+ *   4. Selected-ZIP Income-Cohort Adoption S-Curves (<$35k to $150k+)
  */
 
 (function (global) {
   "use strict";
 
+  const FONT = "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif";
+  const MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace";
+
   function setupCanvas(canvas) {
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(240, rect.width || 420);
-    const h = Math.max(185, rect.height || 250);
+    const w = Math.max(260, rect.width || 440);
+    const h = Math.max(190, rect.height || 260);
     const dpr = Math.min(2.5, window.devicePixelRatio || 1);
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
@@ -26,16 +28,20 @@
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const light = global.SunSightMap ? global.SunSightMap.isLightTheme() : true;
+
+    const light = global.SolarMap ? global.SolarMap.isLightTheme() : true;
     return {
       ctx,
       w,
       h,
       light,
-      fg: light ? "#0f172a" : "#f1f5f9",
-      muted: light ? "#64748b" : "#94a3b8",
-      grid: light ? "rgba(148,163,184,0.22)" : "rgba(148,163,184,0.16)",
-      cardBg: light ? "#ffffff" : "#1e293b"
+      fg: light ? "#18181b" : "#f1f5f9",
+      muted: light ? "#6c6960" : "#8b9bb4",
+      grid: light ? "rgba(108,105,96,0.14)" : "rgba(148,163,184,0.14)",
+      accent: light ? "#0f766e" : "#2dd4bf",
+      solar: light ? "#d97706" : "#f59e0b",
+      danger: light ? "#dc2626" : "#f87171",
+      surface: light ? "#ffffff" : "#141a24"
     };
   }
 
@@ -55,7 +61,7 @@
     return Math.round(mt) + " Mt";
   }
 
-  function fmtInstallsCount(n) {
+  function fmtCount(n) {
     if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
     if (n >= 10000) return Math.round(n / 1000) + "k";
     if (n >= 1000) return (n / 1000).toFixed(1) + "k";
@@ -63,59 +69,66 @@
   }
 
   /**
-   * 1. Design Space Trade-Off Frontier Scatter Plot
-   * Circles = Targeted Schedules | Squares = Untargeted Flat Subsidies
+   * 1. Interactive Pareto Trade-Off Frontier
+   *    Returns hit targets so app.js can show hover tooltips & click-to-switch!
    */
-  function drawParetoChart(canvas, benchmarkSuite, activeResult, axisMode) {
+  function drawParetoChart(canvas, benchmarkSuite, activeResult, axisMode, hoveredId) {
     const env = setupCanvas(canvas);
-    if (!env || !benchmarkSuite || !activeResult) return;
-    const { ctx, w, h, light, fg, muted, grid } = env;
+    if (!env || !benchmarkSuite || !activeResult) return [];
+    const { ctx, w, h, light, fg, muted, grid, accent } = env;
 
-    let xGetter, yGetter, xLabel, yLabel, xFmt, yFmt;
-    if (axisMode === "budget_vs_add_carbon") {
+    let xGetter, yGetter, xLabel, yLabel, xFmt, yFmt, xClampMax;
+    if (axisMode === "budget_vs_carbon") {
       xGetter = (ev) => ev.totalSpendB;
       yGetter = (ev) => ev.additionalLifetimeCo2Mt;
-      xLabel = "5-Year Total Program Cost";
-      yLabel = "Program-Caused 25-Yr CO2 Avoided";
+      xLabel = "5-Year Program Spend";
+      yLabel = "Caused 25-Yr CO₂ Avoided";
       xFmt = fmtMoneyB;
       yFmt = fmtCo2Mt;
+      xClampMax = null;
     } else if (axisMode === "lmi_vs_added") {
-      xGetter = (ev) => ev.lmiHouseholdSharePct;
+      xGetter = (ev) => ev.lmiSpendSharePct;
       yGetter = (ev) => ev.additionalInstalls;
-      xLabel = "Lower- & Moderate-Income (<$75k) Share of Installs (%)";
+      xLabel = "Lower-Income (<$75k) Dollar Share (%)";
       yLabel = "Program-Caused Installations";
       xFmt = (v) => v.toFixed(0) + "%";
-      yFmt = fmtInstallsCount;
+      yFmt = fmtCount;
+      xClampMax = 100;
+    } else if (axisMode === "racial_vs_carbon") {
+      xGetter = (ev) => ev.racialParityPct;
+      yGetter = (ev) => ev.additionalLifetimeCo2Mt;
+      xLabel = "Racial Equity Parity (100% = Equal Uptake)";
+      yLabel = "Caused 25-Yr CO₂ Avoided";
+      xFmt = (v) => v.toFixed(0) + "%";
+      yFmt = fmtCo2Mt;
+      xClampMax = 100;
     } else {
       xGetter = (ev) => ev.incomeParityPct;
       yGetter = (ev) => ev.additionalLifetimeCo2Mt;
-      xLabel = "Income Equity Parity Index (100% = Equal Uptake)";
-      yLabel = "Program-Caused 25-Yr CO2 Avoided";
+      xLabel = "Income Equity Parity (100% = Equal Uptake)";
+      yLabel = "Caused 25-Yr CO₂ Avoided";
       xFmt = (v) => v.toFixed(0) + "%";
       yFmt = fmtCo2Mt;
+      xClampMax = 100;
     }
 
-    const pts = [];
     const order = [
-      ["status_quo_0", "Status Quo ($0)", "#94a3b8", false],
-      ["equal_budget_flat", "Equal-Budget Flat", "#ef4444", false],
-      ["paper3_flat_23", "Flat $4k", "#f59e0b", false],
-      ["legacy_30", "Legacy 30%", "#dc2626", false],
-      ["energy_max", "Power-Max", "#0284c7", true],
+      ["zero_subsidy", "Zero ($0)", "#94a3b8", false],
+      ["equal_budget_flat", "Equal-Budget Flat", "#dc2626", false],
+      ["flat_4000", "Flat $4k", "#f59e0b", false],
+      ["legacy_30", "Legacy 30%", "#b91c1c", false],
+      ["energy_max", "Clean Power", "#0284c7", true],
       ["carbon_max", "Carbon-Max", "#059669", true],
       ["equity_first", "Equitable Access", "#0d9488", true],
-      ["behavior_robust", "Behavior-Robust", "#0f766e", true],
-      ["balanced_compact", "Balanced", "#2563eb", true]
+      ["behavior_robust", "Behavior-Robust", "#d97706", true],
+      ["balanced", "Balanced", "#0f766e", true]
     ];
 
+    const pts = [];
     for (const [id, lbl, col, isTarget] of order) {
       if (!benchmarkSuite[id]) continue;
-      // In single-state standalone mode, omit $4k/Legacy 30% if way outside state budget scale to keep axes crisp
-      if (
-        activeResult.isStateStandalone &&
-        (id === "paper3_flat_23" || id === "legacy_30") &&
-        activeResult.planDef.id !== id
-      ) {
+      // In single-state mode, omit uncalibrated $4k / Legacy 30% if not active to keep axes readable
+      if (activeResult.isStateScope && (id === "flat_4000" || id === "legacy_30") && activeResult.planDef.id !== id) {
         continue;
       }
       const ev = benchmarkSuite[id].evaluation;
@@ -125,8 +138,10 @@
         color: col,
         isTargeted: isTarget,
         isActive: activeResult.planDef.id === id,
+        isHovered: hoveredId === id,
         x: xGetter(ev),
-        y: yGetter(ev)
+        y: yGetter(ev),
+        ev
       });
     }
 
@@ -138,8 +153,10 @@
         color: "#ea580c",
         isTargeted: true,
         isActive: true,
+        isHovered: hoveredId === "custom",
         x: xGetter(ev),
-        y: yGetter(ev)
+        y: yGetter(ev),
+        ev
       });
     }
 
@@ -150,24 +167,23 @@
       if (p.y < minY) minY = p.y;
       if (p.y > maxY) maxY = p.y;
     }
-    const spanRawX = Math.max(1e-4, maxX - minX);
-    const spanRawY = Math.max(1e-4, maxY - minY);
-    const padX = spanRawX * 0.18;
-    const padY = spanRawY * 0.20;
+    const padX = Math.max(1e-4, maxX - minX) * 0.16;
+    const padY = Math.max(1e-4, maxY - minY) * 0.20;
     minX = Math.max(0, minX - padX);
-    maxX = axisMode === "budget_vs_add_carbon" ? maxX + padX : Math.min(100, maxX + padX * 0.85);
+    maxX = xClampMax ? Math.min(xClampMax, maxX + padX * 0.85) : maxX + padX;
     minY = Math.max(0, minY - padY);
     maxY = maxY + padY;
 
-    const mLeft = 74, mRight = 28, mTop = 18, mBottom = 42;
+    const mLeft = 84, mRight = 24, mTop = 20, mBottom = 42;
     const pw = w - mLeft - mRight;
     const ph = h - mTop - mBottom;
     const sx = (v) => mLeft + ((v - minX) / Math.max(1e-6, maxX - minX)) * pw;
     const sy = (v) => mTop + ph - ((v - minY) / Math.max(1e-6, maxY - minY)) * ph;
 
+    // Grid & Axes
     ctx.strokeStyle = grid;
     ctx.lineWidth = 1;
-    ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = `500 11.5px ${MONO}`;
     ctx.fillStyle = muted;
 
     for (let i = 0; i <= 4; i++) {
@@ -195,9 +211,9 @@
     }
 
     ctx.fillStyle = muted;
-    ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = `600 12px ${FONT}`;
     ctx.textAlign = "center";
-    ctx.fillText(xLabel, mLeft + pw * 0.5, h - 13);
+    ctx.fillText(xLabel, mLeft + pw * 0.5, h - 12);
 
     ctx.save();
     ctx.translate(14, mTop + ph * 0.5);
@@ -205,50 +221,42 @@
     ctx.fillText(yLabel, 0, 0);
     ctx.restore();
 
-    // Dashed line across untargeted flat subsidies
+    // Dashed frontier across flat benchmarks
     const flatPts = pts.filter((p) => !p.isTargeted).sort((a, b) => a.x - b.x);
     if (flatPts.length >= 2) {
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = light ? "rgba(239,68,68,0.42)" : "rgba(248,113,113,0.42)";
+      ctx.strokeStyle = light ? "rgba(220,38,38,0.36)" : "rgba(248,113,113,0.40)";
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      flatPts.forEach((p, idx) => {
-        if (idx === 0) ctx.moveTo(sx(p.x), sy(p.y));
-        else ctx.lineTo(sx(p.x), sy(p.y));
-      });
+      flatPts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(sx(p.x), sy(p.y)) : ctx.lineTo(sx(p.x), sy(p.y))));
       ctx.stroke();
       ctx.restore();
     }
 
-    // Solid curve across targeted schedules
+    // Solid frontier across targeted schedules
     const dynPts = pts.filter((p) => p.isTargeted).sort((a, b) => a.x - b.x);
     if (dynPts.length >= 2) {
       ctx.save();
-      ctx.strokeStyle = light ? "rgba(37,99,235,0.38)" : "rgba(96,165,250,0.42)";
+      ctx.strokeStyle = light ? "rgba(15,118,110,0.34)" : "rgba(45,212,191,0.38)";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      dynPts.forEach((p, idx) => {
-        if (idx === 0) ctx.moveTo(sx(p.x), sy(p.y));
-        else ctx.lineTo(sx(p.x), sy(p.y));
-      });
+      dynPts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(sx(p.x), sy(p.y)) : ctx.lineTo(sx(p.x), sy(p.y))));
       ctx.stroke();
       ctx.restore();
     }
 
-    const placedBoxes = [];
-    // Prioritize labeling active point first so its label never gets bumped
-    const drawOrder = [...pts].sort((a, b) => (a.isActive === b.isActive ? 0 : a.isActive ? -1 : 1));
-    // Draw shapes first in normal order
+    const hitTargets = [];
     for (const p of pts) {
       const px = sx(p.x);
       const py = sy(p.y);
-      const r = p.isActive ? 7.5 : 5.5;
+      const r = p.isActive ? 8 : p.isHovered ? 7.5 : 5.8;
+      hitTargets.push({ ...p, px, py, xFmt: xFmt(p.x), yFmt: yFmt(p.y) });
 
-      if (p.isActive) {
+      if (p.isActive || p.isHovered) {
         ctx.beginPath();
-        ctx.arc(px, py, 12.5, 0, Math.PI * 2);
-        ctx.fillStyle = light ? "rgba(37,99,235,0.14)" : "rgba(96,165,250,0.22)";
+        ctx.arc(px, py, 14, 0, Math.PI * 2);
+        ctx.fillStyle = light ? "rgba(15,118,110,0.14)" : "rgba(45,212,191,0.20)";
         ctx.fill();
       }
 
@@ -256,66 +264,66 @@
       if (p.isTargeted) {
         ctx.arc(px, py, r, 0, Math.PI * 2);
       } else {
-        ctx.rect(px - r * 0.88, py - r * 0.88, r * 1.76, r * 1.76);
+        ctx.rect(px - r * 0.85, py - r * 0.85, r * 1.7, r * 1.7);
       }
       ctx.fillStyle = p.color;
       ctx.fill();
-      ctx.lineWidth = p.isActive ? 2.4 : 1.5;
-      ctx.strokeStyle = light ? "#ffffff" : "#0f172a";
+      ctx.lineWidth = p.isActive ? 2.4 : 1.6;
+      ctx.strokeStyle = light ? "#ffffff" : "#0c1017";
       ctx.stroke();
     }
 
-    // Place collision-free labels
-    for (const p of drawOrder) {
-      const px = sx(p.x);
-      const py = sy(p.y);
-      ctx.font = p.isActive ? "700 12px -apple-system, BlinkMacSystemFont, sans-serif" : "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
+    // Collision-free labels (avoid overlapping other markers & previously placed labels)
+    const placed = [];
+    const labelOrder = [...hitTargets].sort((a, b) => (a.isActive === b.isActive ? 0 : a.isActive ? -1 : 1));
+    for (const p of labelOrder) {
+      ctx.font = p.isActive ? `700 12px ${FONT}` : `500 11.5px ${FONT}`;
       const tw = ctx.measureText(p.label).width;
-      const candidates = [
-        { dx: 0, dy: -14, align: "center" },
-        { dx: 0, dy: 16, align: "center" },
-        { dx: 11, dy: 0, align: "left" },
-        { dx: -11, dy: 0, align: "right" },
-        { dx: 10, dy: -13, align: "left" },
-        { dx: -10, dy: 13, align: "right" },
-        { dx: -10, dy: -13, align: "right" },
-        { dx: 10, dy: 13, align: "left" }
+      const cands = [
+        { dx: 0, dy: -15, align: "center" },
+        { dx: 0, dy: 17, align: "center" },
+        { dx: 12, dy: 0, align: "left" },
+        { dx: -12, dy: 0, align: "right" },
+        { dx: 11, dy: -13, align: "left" },
+        { dx: -11, dy: 13, align: "right" },
+        { dx: -11, dy: -13, align: "right" },
+        { dx: 11, dy: 13, align: "left" }
       ];
       let chosen = null;
-      for (const c of candidates) {
-        const lx = c.align === "center" ? px - tw * 0.5 : c.align === "left" ? px + c.dx : px + c.dx - tw;
-        const ly = py + c.dy - 7;
-        const box = { x1: lx - 5, y1: ly - 3, x2: lx + tw + 5, y2: ly + 15 };
+      for (const c of cands) {
+        const lx = c.align === "center" ? p.px - tw * 0.5 : c.align === "left" ? p.px + c.dx : p.px + c.dx - tw;
+        const ly = p.py + c.dy - 7;
+        const box = { x1: lx - 4, y1: ly - 2, x2: lx + tw + 4, y2: ly + 14 };
         if (box.x1 < mLeft + 2 || box.x2 > w - 4 || box.y1 < 2 || box.y2 > mTop + ph - 2) continue;
-        const overlaps = placedBoxes.some(
-          (b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+        const hitsLabel = placed.some((b) => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2));
+        const hitsOtherMarker = hitTargets.some(
+          (q) => q.id !== p.id && !(box.x2 < q.px - 7 || box.x1 > q.px + 7 || box.y2 < q.py - 7 || box.y1 > q.py + 7)
         );
-        if (!overlaps) {
+        if (!hitsLabel && !hitsOtherMarker) {
           chosen = c;
-          placedBoxes.push(box);
+          placed.push(box);
           break;
         }
       }
-      if (!chosen && p.isActive) {
-        chosen = candidates[0];
-        placedBoxes.push({ x1: px - tw * 0.5 - 5, y1: py - 24, x2: px + tw * 0.5 + 5, y2: py - 6 });
-      }
+      if (!chosen && p.isActive) chosen = cands[0];
       if (!chosen) continue;
 
       ctx.fillStyle = p.isActive ? fg : muted;
       ctx.textAlign = chosen.align;
       ctx.textBaseline = "middle";
-      ctx.fillText(p.label, px + chosen.dx, py + chosen.dy);
+      ctx.fillText(p.label, p.px + chosen.dx, p.py + chosen.dy);
     }
+
+    return hitTargets;
   }
 
   /**
-   * 2. 5-Year Trajectory Comparison (2027-2031: Active Plan vs. Baseline)
+   * 2. 5-Year Rollout Trajectory (2027-2031: Selected vs. Baseline)
    */
   function drawTrajectoryChart(canvas, activeEval, baseEval, activeName, baseName, metricMode) {
     const env = setupCanvas(canvas);
     if (!env || !activeEval) return;
-    const { ctx, w, h, light, fg, muted, grid } = env;
+    const { ctx, w, h, light, fg, muted, grid, accent, danger } = env;
 
     let actSeries, baseSeries, fmt;
     if (metricMode === "co2_rate") {
@@ -326,10 +334,15 @@
       actSeries = activeEval.yearlySpendB;
       baseSeries = baseEval ? baseEval.yearlySpendB : null;
       fmt = fmtMoneyB;
-    } else {
+    } else if (metricMode === "total_installs") {
       actSeries = activeEval.yearlyInstalls;
       baseSeries = baseEval ? baseEval.yearlyInstalls : null;
-      fmt = fmtInstallsCount;
+      fmt = fmtCount;
+    } else {
+      // Default: Program-Caused Annual Installations (shows true policy impact!)
+      actSeries = activeEval.yearlyAdditionalInstalls || activeEval.yearlyInstalls;
+      baseSeries = baseEval ? (baseEval.yearlyAdditionalInstalls || baseEval.yearlyInstalls) : null;
+      fmt = fmtCount;
     }
 
     let maxV = 1e-6;
@@ -337,9 +350,9 @@
       if (actSeries[i] > maxV) maxV = actSeries[i];
       if (baseSeries && baseSeries[i] > maxV) maxV = baseSeries[i];
     }
-    maxV *= 1.18;
+    maxV *= 1.22;
 
-    const mLeft = 62, mRight = 40, mTop = 28, mBottom = 36;
+    const mLeft = 64, mRight = 56, mTop = 28, mBottom = 34;
     const pw = w - mLeft - mRight;
     const ph = h - mTop - mBottom;
     const sx = (idx) => mLeft + (idx / 4) * pw;
@@ -347,7 +360,7 @@
 
     ctx.strokeStyle = grid;
     ctx.lineWidth = 1;
-    ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = `500 11.5px ${MONO}`;
     ctx.fillStyle = muted;
 
     for (let g = 0; g <= 4; g++) {
@@ -362,50 +375,57 @@
       ctx.fillText(fmt(v), mLeft - 8, py);
     }
 
-    const years = ["Yr 1 (2027)", "2028", "2029", "2030", "Yr 5 (2031)"];
-    years.forEach((lbl, idx) => {
+    const years = ["2027", "2028", "2029", "2030", "2031"];
+    ctx.font = `600 12px ${FONT}`;
+    years.forEach((yr, idx) => {
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.fillStyle = muted;
-      ctx.fillText(lbl, sx(idx), mTop + ph + 8);
+      ctx.fillText(yr, sx(idx), mTop + ph + 8);
     });
 
+    // Inline legend
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillStyle = "#2563eb";
-    ctx.fillRect(mLeft, 8, 12, 3);
+    ctx.font = `600 12px ${FONT}`;
+    ctx.fillStyle = accent;
+    ctx.fillRect(mLeft, 9, 14, 3);
     ctx.fillStyle = fg;
-    ctx.fillText(activeName || "Selected Plan", mLeft + 17, 10);
+    const actLbl = activeName || "Selected";
+    ctx.fillText(actLbl, mLeft + 19, 10.5);
 
     if (baseSeries) {
-      const off = mLeft + 28 + ctx.measureText(activeName || "Selected Plan").width;
+      const off = mLeft + 34 + ctx.measureText(actLbl).width;
       ctx.save();
-      ctx.strokeStyle = "#ef4444";
+      ctx.strokeStyle = danger;
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
-      ctx.moveTo(off, 10);
-      ctx.lineTo(off + 14, 10);
+      ctx.moveTo(off, 10.5);
+      ctx.lineTo(off + 15, 10.5);
       ctx.stroke();
       ctx.restore();
       ctx.fillStyle = muted;
-      ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText("vs. " + (baseName || "Baseline"), off + 19, 10);
+      ctx.font = `500 12px ${FONT}`;
+      ctx.fillText("vs. " + (baseName || "Baseline"), off + 20, 10.5);
     }
 
+    // Soft area fill
+    const grad = ctx.createLinearGradient(0, mTop, 0, mTop + ph);
+    grad.addColorStop(0, light ? "rgba(15,118,110,0.16)" : "rgba(45,212,191,0.22)");
+    grad.addColorStop(1, light ? "rgba(15,118,110,0.01)" : "rgba(45,212,191,0.01)");
     ctx.beginPath();
     ctx.moveTo(sx(0), sy(0));
     for (let i = 0; i < 5; i++) ctx.lineTo(sx(i), sy(actSeries[i]));
     ctx.lineTo(sx(4), sy(0));
     ctx.closePath();
-    ctx.fillStyle = light ? "rgba(37,99,235,0.10)" : "rgba(59,130,246,0.16)";
+    ctx.fillStyle = grad;
     ctx.fill();
 
     if (baseSeries) {
       ctx.save();
       ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = light ? "#ef4444" : "#f87171";
+      ctx.strokeStyle = danger;
       ctx.lineWidth = 2;
       ctx.beginPath();
       for (let i = 0; i < 5; i++) {
@@ -416,7 +436,7 @@
       ctx.restore();
     }
 
-    ctx.strokeStyle = light ? "#2563eb" : "#60a5fa";
+    ctx.strokeStyle = accent;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     for (let i = 0; i < 5; i++) {
@@ -426,132 +446,242 @@
     ctx.stroke();
 
     for (let i = 0; i < 5; i++) {
+      const px = sx(i), py = sy(actSeries[i]);
       ctx.beginPath();
-      ctx.arc(sx(i), sy(actSeries[i]), 4, 0, Math.PI * 2);
-      ctx.fillStyle = light ? "#2563eb" : "#60a5fa";
+      ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = accent;
       ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = light ? "#ffffff" : "#0f172a";
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = light ? "#ffffff" : "#0c1017";
       ctx.stroke();
+    }
+
+    // Right endpoint value labels (non-overlapping)
+    const yActEnd = sy(actSeries[4]);
+    ctx.font = `700 11.5px ${MONO}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = accent;
+    ctx.fillText(fmt(actSeries[4]), sx(4) + 8, yActEnd);
+
+    if (baseSeries) {
+      let yBaseEnd = sy(baseSeries[4]);
+      if (Math.abs(yBaseEnd - yActEnd) < 14) {
+        yBaseEnd = yBaseEnd >= yActEnd ? yActEnd + 14 : yActEnd - 14;
+      }
+      ctx.font = `600 11px ${MONO}`;
+      ctx.fillStyle = danger;
+      ctx.fillText(fmt(baseSeries[4]), sx(4) + 8, yBaseEnd);
     }
   }
 
   /**
-   * 3. Cross-Behavior 5-Model Stress-Test Comparison Bar Chart
+   * 3. Cross-Behavior Budget Protection Audit (Two-Track Paired Bars across B1-B4)
+   *    Top bar: Realized / Re-Priced Spend | Bottom bar: Locked (Unadjusted) Spend.
+   *    Zero legend/cap collisions and unambiguous labels at exact bar tips.
    */
-  function drawBehaviorStressChart(canvas, stressRows, targetSpendB) {
+  const SHORT_BEH_LABELS = {
+    B1: "B1 · Payback",
+    B2: "B2 · Credit",
+    B3: "B3 · Neighbors",
+    B4: "B4 · Timing"
+  };
+
+  function drawBehaviorStressChart(canvas, stressRows, targetBudgetB, annualReprice) {
     const env = setupCanvas(canvas);
     if (!env || !stressRows || !stressRows.length) return;
-    const { ctx, w, h, light, fg, muted, grid } = env;
+    const { ctx, w, h, light, fg, muted, grid, accent, danger } = env;
 
-    const mLeft = 206, mRight = 132, mTop = 26, mBottom = 20;
-    const pw = Math.max(70, w - mLeft - mRight);
+    const mLeft = 122, mRight = 98, mTop = 48, mBottom = 24;
+    const pw = Math.max(100, w - mLeft - mRight);
     const ph = h - mTop - mBottom;
     const rowH = ph / stressRows.length;
 
-    let maxCo2 = 1e-4;
+    let maxSpend = Math.max(0.01, targetBudgetB * 1.28);
     for (const r of stressRows) {
-      if (r.additionalLifetimeCo2Mt > maxCo2) maxCo2 = r.additionalLifetimeCo2Mt;
+      if (r.lockedSpendB > maxSpend) maxSpend = r.lockedSpendB;
+      if (r.totalSpendB > maxSpend) maxSpend = r.totalSpendB;
     }
-    maxCo2 *= 1.15;
+    maxSpend *= 1.10;
+    const sx = (valB) => mLeft + (valB / maxSpend) * pw;
 
-    ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillStyle = muted;
+    // Row 1 (y = 10): Clean top legend matching all bar states
+    ctx.font = `600 11.5px ${FONT}`;
     ctx.textAlign = "left";
-    ctx.fillText("If Households Follow...", 8, 14);
-    ctx.fillText("Caused CO2 Avoided & Realized Spend", mLeft, 14);
+    ctx.textBaseline = "middle";
+    let lx = mLeft;
+    if (annualReprice) {
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.roundRect(lx, 6, 10, 8, 2);
+      ctx.fill();
+      ctx.fillStyle = fg;
+      ctx.fillText("Re-Priced", lx + 14, 10);
+      lx += 82;
 
+      ctx.fillStyle = light ? "rgba(168,162,158,0.50)" : "rgba(148,163,184,0.36)";
+      ctx.beginPath();
+      ctx.roundRect(lx, 6, 10, 8, 2);
+      ctx.fill();
+      ctx.fillStyle = muted;
+      ctx.fillText("Locked", lx + 14, 10);
+      lx += 68;
+
+      ctx.fillStyle = light ? "rgba(220,38,38,0.38)" : "rgba(248,113,113,0.44)";
+      ctx.beginPath();
+      ctx.roundRect(lx, 6, 10, 8, 2);
+      ctx.fill();
+      ctx.fillStyle = muted;
+      ctx.fillText("Locked >10% Over", lx + 14, 10);
+    } else {
+      ctx.fillStyle = fg;
+      ctx.fillText("Locked 5-Yr Spend (Annual Re-Pricing OFF)", lx, 10);
+    }
+
+    // Vertical gridlines + X-axis ticks
+    ctx.font = `500 11px ${MONO}`;
     for (let g = 0; g <= 4; g++) {
-      const x = mLeft + (g / 4) * pw;
+      const v = (g / 4) * maxSpend;
+      const x = sx(v);
       ctx.strokeStyle = grid;
+      ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x, mTop);
       ctx.lineTo(x, mTop + ph);
       ctx.stroke();
+
+      ctx.fillStyle = muted;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(fmtMoneyB(v), x, mTop + ph + 6);
     }
+
+    // Row 2 (y = 32): Dashed Budget Cap Reference Line + dedicated pill label
+    if (targetBudgetB > 0.001) {
+      const bx = sx(targetBudgetB);
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = light ? "#18181b" : "#f1f5f9";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(bx, mTop - 5);
+      ctx.lineTo(bx, mTop + ph);
+      ctx.stroke();
+      ctx.restore();
+
+      const capText = `Cap ${fmtMoneyB(targetBudgetB)}`;
+      ctx.font = `700 11px ${MONO}`;
+      const capW = ctx.measureText(capText).width + 12;
+      const capX = Math.min(w - capW - 4, Math.max(mLeft, bx - capW * 0.5));
+      ctx.fillStyle = light ? "#18181b" : "#f1f5f9";
+      ctx.beginPath();
+      ctx.roundRect(capX, 23, capW, 18, 9);
+      ctx.fill();
+      ctx.fillStyle = light ? "#ffffff" : "#0c1017";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(capText, capX + capW * 0.5, 32);
+    }
+
+    const drawLabel = (text, x, y, color, fontSpec) => {
+      ctx.font = fontSpec;
+      const tw = ctx.measureText(text).width;
+      ctx.fillStyle = light ? "rgba(255,255,255,0.88)" : "rgba(20,26,36,0.88)";
+      ctx.fillRect(x - 2, y - 6.5, tw + 4, 13);
+      ctx.fillStyle = color;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, x, y);
+    };
 
     stressRows.forEach((r, idx) => {
       const cy = mTop + (idx + 0.5) * rowH;
-      const barH = Math.min(20, rowH * 0.52);
-      const barW = Math.max(4, (r.additionalLifetimeCo2Mt / maxCo2) * pw);
 
-      if (r.isAssumedModel) {
-        ctx.fillStyle = light ? "rgba(37,99,235,0.07)" : "rgba(59,130,246,0.12)";
-        ctx.fillRect(4, cy - rowH * 0.44, w - 8, rowH * 0.88);
+      if (r.isPlanningModel) {
+        ctx.fillStyle = light ? "rgba(15,118,110,0.07)" : "rgba(45,212,191,0.10)";
+        ctx.beginPath();
+        ctx.roundRect(2, cy - rowH * 0.44, w - 4, rowH * 0.88, 6);
+        ctx.fill();
       }
 
+      // Crisp short row label
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.font = r.isAssumedModel ? "700 12px -apple-system, BlinkMacSystemFont, sans-serif" : "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillStyle = r.isAssumedModel ? fg : muted;
-      ctx.fillText(`${r.shortName} (${r.behaviorId})`, 10, cy);
+      ctx.font = r.isPlanningModel ? `700 12px ${FONT}` : `600 12px ${FONT}`;
+      ctx.fillStyle = r.isPlanningModel ? fg : muted;
+      ctx.fillText(SHORT_BEH_LABELS[r.behaviorId] || r.behaviorId, 8, cy);
 
-      const isOverBudget = targetSpendB > 0.01 && r.totalSpendB > targetSpendB * 1.12;
-      ctx.beginPath();
-      ctx.roundRect(mLeft, cy - barH * 0.5, barW, barH, 4);
-      ctx.fillStyle = isOverBudget
-        ? light ? "#d97706" : "#fbbf24"
-        : r.isAssumedModel
-        ? "#2563eb"
-        : light
-        ? "#0d9488"
-        : "#2dd4bf";
-      ctx.fill();
+      const lockW = Math.max(3, sx(r.lockedSpendB) - mLeft);
+      const realW = Math.max(3, sx(r.totalSpendB) - mLeft);
+      const isLockedOver = targetBudgetB > 0.001 && r.lockedSpendB > targetBudgetB * 1.10;
+      const isRealOver = targetBudgetB > 0.001 && r.totalSpendB > targetBudgetB * 1.10;
+      const showPaired = annualReprice && Math.abs(r.lockedSpendB - r.totalSpendB) > targetBudgetB * 0.025;
 
-      ctx.fillStyle = isOverBudget ? (light ? "#b45309" : "#fcd34d") : fg;
-      ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText(`${fmtCo2Mt(r.additionalLifetimeCo2Mt)} · ${fmtMoneyB(r.totalSpendB)}`, mLeft + barW + 7, cy);
+      if (showPaired) {
+        // Top track: Realized Re-Priced Spend
+        const topY = cy - 11;
+        const topH = 11;
+        ctx.beginPath();
+        ctx.roundRect(mLeft, topY, realW, topH, 3.5);
+        ctx.fillStyle = isRealOver ? danger : accent;
+        ctx.fill();
+
+        drawLabel(fmtMoneyB(r.totalSpendB), mLeft + realW + 6, topY + topH * 0.5, isRealOver ? danger : fg, `700 11.5px ${MONO}`);
+
+        // Bottom track: Unadjusted Locked Spend
+        const botY = cy + 3;
+        const botH = 8;
+        ctx.beginPath();
+        ctx.roundRect(mLeft, botY, lockW, botH, 3);
+        ctx.fillStyle = isLockedOver
+          ? light ? "rgba(220,38,38,0.38)" : "rgba(248,113,113,0.44)"
+          : light ? "rgba(168,162,158,0.50)" : "rgba(148,163,184,0.36)";
+        ctx.fill();
+
+        drawLabel(`was ${fmtMoneyB(r.lockedSpendB)}`, Math.min(w - 86, mLeft + lockW + 6), botY + botH * 0.5, isLockedOver ? danger : muted, `500 10.5px ${MONO}`);
+      } else {
+        // Single centered bar
+        const barH = 14;
+        ctx.beginPath();
+        ctx.roundRect(mLeft, cy - barH * 0.5, realW, barH, 4);
+        ctx.fillStyle = isRealOver ? danger : r.isPlanningModel ? accent : light ? "#0d9488" : "#14b8a6";
+        ctx.fill();
+
+        drawLabel(fmtMoneyB(r.totalSpendB), Math.min(w - 64, mLeft + realW + 7), cy, isRealOver ? danger : fg, `700 11.5px ${MONO}`);
+      }
     });
   }
 
   /**
-   * 4. Single-ZIP Household Adoption Response Curve by Income Bracket (Q1..Q4)
+   * 4. Selected-ZIP Income-Cohort Adoption S-Curves (<$35k to $150k+)
    */
   function drawHouseholdCurveChart(canvas, data, zipIdx, policyResult) {
     const env = setupCanvas(canvas);
     if (!env || !data || zipIdx === null || !policyResult) return;
     const { ctx, w, h, light, fg, muted, grid } = env;
 
-    const beh = global.SunSightBehavior;
+    const beh = global.SolarBehavior;
     const z = data.zips[zipIdx];
     const st = data.states[z[1]];
-    const params = policyResult.simParams;
+    const behId = policyResult.behaviorId;
     const util0 = z[7] / Math.max(1, z[8]);
-    const activeTot = policyResult.fedSchedule[zipIdx] + policyResult.stateSchedule[zipIdx];
-    const fmap =
-      policyResult.coordMode === "uncoordinated_dsire"
-        ? 1.0
-        : policyResult.coordMode === "standalone_state"
-        ? 0.0
-        : policyResult.stateFedShares[z[1]];
+    const activeReb = policyResult.rebateSchedule[zipIdx];
 
     const sweeps = [0, 1500, 3000, 4500, 6000, 7500, 9000, 10500, 12000];
     const cohorts = [
-      { q: 0, label: "<$35k", color: "#ea580c" },
-      { q: 1, label: "$35-75k", color: "#d97706" },
-      { q: 2, label: "$75-150k", color: "#059669" },
-      { q: 3, label: "$150k+", color: "#2563eb" }
+      { q: 0, label: "<$35k", color: "#c2410c" },
+      { q: 1, label: "$35–75k", color: "#d97706" },
+      { q: 2, label: "$75–150k", color: "#0f766e" },
+      { q: 3, label: "$150k+", color: "#0284c7" }
     ];
 
-    let maxPct = 2.0;
+    const remaining = Math.max(1, z[8] - z[7]);
+    const simBySweep = sweeps.map((reb) => beh.simulateZip5Year(z, st, reb, behId, null));
+    let maxPct = 3.0;
     const series = cohorts.map((c) => {
-      const pts = sweeps.map((tot) => {
-        const fed =
-          policyResult.coordMode === "uncoordinated_dsire"
-            ? tot
-            : policyResult.coordMode === "standalone_state"
-            ? 0
-            : tot * fmap;
-        const stSub =
-          policyResult.coordMode === "uncoordinated_dsire"
-            ? st.stateIncentive
-            : tot - fed;
-        let rem = 1.0;
-        for (let y = 0; y < 5; y++) {
-          const p = beh.cohortAnnualAdoptionProb(z, st, c.q, fed, stSub, y, util0, params);
-          rem *= 1.0 - p;
-        }
-        const pct5Yr = (1.0 - rem) * 100.0;
+      const cohortRoofs = Math.max(1e-6, remaining * z[16 + c.q]);
+      const pts = simBySweep.map((sim) => {
+        const pct5Yr = Math.min(100, (sim.cohortInstalls[c.q] / cohortRoofs) * 100.0);
         if (pct5Yr > maxPct) maxPct = pct5Yr;
         return pct5Yr;
       });
@@ -566,7 +696,7 @@
     const sy = (pct) => mTop + ph - (pct / maxPct) * ph;
 
     ctx.strokeStyle = grid;
-    ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = `500 11.5px ${MONO}`;
     for (let g = 0; g <= 3; g++) {
       const v = (g / 3) * maxPct;
       const py = sy(v);
@@ -581,34 +711,35 @@
     }
 
     [0, 3000, 6000, 9000, 12000].forEach((usd) => {
-      const px = sx(usd);
       ctx.fillStyle = muted;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      ctx.fillText("$" + usd / 1000 + "k", px, mTop + ph + 7);
+      ctx.fillText("$" + usd / 1000 + "k", sx(usd), mTop + ph + 7);
     });
 
     ctx.fillStyle = muted;
-    ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = `600 12px ${FONT}`;
     ctx.textAlign = "center";
-    ctx.fillText(`Incentive Level ($) -> 5-Yr Adoption % in ZIP ${String(z[0]).padStart(5, "0")}`, mLeft + pw * 0.5, h - 13);
+    ctx.fillText(`Upfront Rebate ($) → 5-Yr Adoption in ZIP ${String(z[0]).padStart(5, "0")} (${behId})`, mLeft + pw * 0.5, h - 12);
 
+    // Legend
     let lx = mLeft;
     cohorts.forEach((c) => {
       ctx.fillStyle = c.color;
-      ctx.fillRect(lx, 9, 10, 3);
+      ctx.fillRect(lx, 10, 11, 3);
       ctx.fillStyle = muted;
-      ctx.font = "500 12px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.font = `600 11.5px ${FONT}`;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(c.label, lx + 14, 11);
-      lx += 20 + ctx.measureText(c.label).width;
+      ctx.fillText(c.label, lx + 15, 11.5);
+      lx += 24 + ctx.measureText(c.label).width;
     });
 
-    const actX = sx(activeTot);
+    // Active ZIP rebate vertical marker
+    const actX = sx(activeReb);
     ctx.save();
     ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = light ? "#0f172a" : "#f8fafc";
+    ctx.strokeStyle = light ? "#18181b" : "#f8fafc";
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(actX, mTop);
@@ -618,7 +749,7 @@
 
     for (const s of series) {
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.3;
       ctx.beginPath();
       s.pts.forEach((pct, idx) => {
         const px = sx(sweeps[idx]);
@@ -630,10 +761,10 @@
     }
   }
 
-  global.SunSightCharts = {
+  global.SolarCharts = {
     fmtMoneyB,
     fmtCo2Mt,
-    fmtInstallsCount,
+    fmtCount,
     drawParetoChart,
     drawTrajectoryChart,
     drawBehaviorStressChart,
