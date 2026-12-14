@@ -6,9 +6,12 @@
  * the e-Energy '27 working draft:
  *   - Program-Caused (Additional) Installations & Windfall Dollar Share
  *   - Program Cost per Caused System & Non-Solar Monthly Bill Impact
- *   - 25-Year Induced Carbon Offset (F_CO) & Net $/tCO2e
- *   - 25-Year Clean Energy Generation (F_EG)
- *   - Income Equity Parity (E_IE), Racial Equity Parity (E_RE), & LMI (<$75k) $ Share
+ *   - 25-Year Induced Carbon Offset (F_CO) & rebate dollars/additional tCO2
+ *   - 25-Year Clean Energy Generation (F_EG), both total and incremental
+ *   - ZIP-group adoption parity by income and Black population share, and
+ *     the share of spending allocated to household incomes below $75k
+ *
+ * Undefined rates/shares are null. A $0 program has no spending distribution.
  */
 
 (function (global) {
@@ -19,8 +22,12 @@
   function computeEquityPair(installsA, roofsA, installsB, roofsB) {
     const totInst = installsA + installsB;
     const totRoofs = roofsA + roofsB;
-    if (totInst <= 1e-6 || roofsA <= 0 || roofsB <= 0) {
-      return { raw: 1.0, pct: 50.0, rateA: 0, rateB: 0 };
+    if (totInst <= 0 || roofsA <= 0 || roofsB <= 0) {
+      return {
+        raw: null, pct: null,
+        rateA: roofsA > 0 ? installsA / roofsA : null,
+        rateB: roofsB > 0 ? installsB / roofsB : null
+      };
     }
     const uAll = totInst / totRoofs;
     const uA = installsA / roofsA;
@@ -52,6 +59,33 @@
     return _stateEquityThresholds;
   }
 
+  // The solver uses single-precision candidate totals. For reporting, keep the
+  // corresponding double-precision $0 trajectory for each ZIP and model. The
+  // annual difference can be negative if some installations move to earlier
+  // years. Allocating a constant fraction of total adoption to each year
+  // would obscure that timing effect.
+  const _baselineCache = new WeakMap();
+  function baselineFor(data, behId, stRefs) {
+    let byModel = _baselineCache.get(data);
+    if (!byModel) {
+      byModel = new Map();
+      _baselineCache.set(data, byModel);
+    }
+    if (byModel.has(behId)) return byModel.get(behId);
+    const totals = new Float64Array(data.zips.length);
+    const annual = new Float64Array(5 * data.zips.length);
+    data.zips.forEach((z, i) => {
+      const sim = global.SolarBehavior.simulateZip5Year(
+        z, data.states[z[1]], 0, behId, null, stRefs[z[1]]
+      );
+      totals[i] = sim.newInstalls;
+      annual.set(sim.yearlyInstalls, i * 5);
+    });
+    const result = { totals, annual };
+    byModel.set(behId, result);
+    return result;
+  }
+
   /**
    * Evaluate a ZIP-level upfront rebate schedule `rebateSchedule[z]` under
    * behavior model `behId` (with optional `annualMultipliers[0..4]`).
@@ -61,6 +95,9 @@
     const zips = data.zips;
     const states = data.states;
     const stRefs = beh.getStateRefs(states);
+    // zeroBaselineInstalls remains in the call signature for the optimizer.
+    // Use the same simulation for both sides, including for $0 ZIPs.
+    const baseline = baselineFor(data, behId, stRefs);
     const stThresh = getStateEquityThresholds(data);
     const Z = zips.length;
     const S = states.length;
@@ -71,7 +108,7 @@
 
     const zipInstalls = new Float32Array(Z);
     const zipAdditionalInstalls = new Float32Array(Z);
-    const zipWindfallPct = new Float32Array(Z);
+    const zipWindfallPct = Array(Z).fill(null);
     const zipPaybackY1 = new Float32Array(Z);
     const zipCo2TonsYr = new Float32Array(Z);
 
@@ -92,6 +129,7 @@
       additionalLifetimeCo2Tons: 0,
       totalSpendUsd: 0,
       windfallSpendUsd: 0,
+      paidInstalls: 0,
       weightedRebateNum: 0
     }));
 
@@ -103,6 +141,8 @@
     let annualCo2Tons = 0;
     let additionalAnnualCo2Tons = 0;
     let annualEnergyKwh = 0;
+    let additionalAnnualEnergyKwh = 0;
+    let paidInstalls = 0;
     let totalSpendUsd = 0;
     let windfallSpendUsd = 0;
     let subsidizedZipCount = 0;
@@ -129,10 +169,11 @@
 
       const sim = beh.simulateZip5Year(z, st, rebateUsd, behId, annualMultipliers || null, stRefs[stIdx]);
       const nNew = sim.newInstalls;
-      const nBase = zeroBaselineInstalls ? zeroBaselineInstalls[i] : 0;
-      const nAdd = nNew > nBase ? nNew - nBase : 0;
-      const addRatio = nNew > 1e-5 ? nAdd / nNew : 0;
-      const wfShare = nNew > 1e-5 ? Math.max(0.0, Math.min(1.0, (nNew - nAdd) / nNew)) : 1.0;
+      const nBase = baseline.totals[i];
+      const nAdd = rebateUsd > 0 ? Math.max(0, nNew - nBase) : 0;
+      const wfShare = nNew > 0 ? Math.max(0, Math.min(1, (nNew - nAdd) / nNew)) : 0;
+      const nPaid = rebateUsd <= 0 ? 0 : !annualMultipliers ? nNew :
+        sim.yearlyInstalls.reduce((sum, n, y) => sum + (annualMultipliers[y] > 0 ? n : 0), 0);
 
       const zipSpend = sim.totalSpend;
       const zipWindfall = zipSpend * wfShare;
@@ -143,7 +184,7 @@
 
       zipInstalls[i] = nNew;
       zipAdditionalInstalls[i] = nAdd;
-      zipWindfallPct[i] = wfShare * 100.0;
+      zipWindfallPct[i] = sim.totalSpend > 0 ? wfShare * 100.0 : null;
       zipPaybackY1[i] = sim.avgPaybackY1;
       zipCo2TonsYr[i] = zipCo2Yr;
 
@@ -164,7 +205,8 @@
       sb.additionalLifetimeCo2Tons += zipAddCo2Yr * EFFECTIVE_LIFETIME_YRS;
       sb.totalSpendUsd += zipSpend;
       sb.windfallSpendUsd += zipWindfall;
-      sb.weightedRebateNum += nNew * rebateUsd;
+      sb.paidInstalls += nPaid;
+      sb.weightedRebateNum += zipSpend;
 
       if (!hasFilter || stIdx === filterStateIdx) {
         totalHouseholds += z[9];
@@ -182,16 +224,19 @@
         annualCo2Tons += zipCo2Yr;
         additionalAnnualCo2Tons += zipAddCo2Yr;
         annualEnergyKwh += zipEnergyKwhYr;
+        additionalAnnualEnergyKwh += nAdd * 7.0 * z[4];
+        paidInstalls += nPaid;
         totalSpendUsd += zipSpend;
         windfallSpendUsd += zipWindfall;
-        weightedRebateNum += nNew * rebateUsd;
+        weightedRebateNum += zipSpend;
 
         for (let y = 0; y < 5; y++) {
           const yInst = sim.yearlyInstalls[y];
           yearlyInstalls[y] += yInst;
-          yearlyAdditionalInstalls[y] += yInst * addRatio;
+          const yDelta = yInst - baseline.annual[i * 5 + y];
+          yearlyAdditionalInstalls[y] += yDelta;
           yearlySpendUsd[y] += sim.yearlySpend[y];
-          yearlyCo2TonsRate[y] += yInst * addRatio * co2PerSystemYr;
+          yearlyCo2TonsRate[y] += yDelta * co2PerSystemYr;
         }
 
         const roofs = z[8];
@@ -217,21 +262,14 @@
       const sb = stateBreakdown[s];
       sb.totalSpendM = sb.totalSpendUsd / 1e6;
       sb.additionalLifetimeCo2Mt = sb.additionalLifetimeCo2Tons / 1e6;
-      sb.lmiSharePct = sb.totalSpendUsd > 1
-        ? (100.0 * sb.lmiSpendUsd) / sb.totalSpendUsd
-        : sb.newInstalls > 0
-        ? (100.0 * sb.lmiInstalls) / sb.newInstalls
-        : 0;
-      sb.windfallDollarPct = sb.totalSpendUsd > 1 ? (100.0 * sb.windfallSpendUsd) / sb.totalSpendUsd : 0;
-      sb.avgRebateUsd = sb.newInstalls > 0 ? sb.weightedRebateNum / sb.newInstalls : 0;
-      sb.costPerAddedUsd = sb.additionalInstalls > 1 ? sb.totalSpendUsd / sb.additionalInstalls : 0;
-      sb.ratepayerBillMonthlyUsd = sb.nonSolarHouseholds > 0 ? sb.totalSpendUsd / (sb.nonSolarHouseholds * 60.0) : 0;
-      sb.netCostPerTonUsd =
-        sb.additionalLifetimeCo2Tons > 100
-          ? sb.totalSpendUsd / sb.additionalLifetimeCo2Tons
-          : sb.totalSpendUsd > 0 && sb.annualCo2Tons > 0
-          ? sb.totalSpendUsd / (sb.annualCo2Tons * EFFECTIVE_LIFETIME_YRS)
-          : 0;
+      sb.lmiSharePct = sb.totalSpendUsd > 0 ? (100 * sb.lmiSpendUsd) / sb.totalSpendUsd : null;
+      sb.windfallDollarPct = sb.totalSpendUsd > 0 ? (100 * sb.windfallSpendUsd) / sb.totalSpendUsd : null;
+      // avgRebateUsd includes $0 ZIPs. avgPaidRebateUsd counts only paid installations.
+      sb.avgRebateUsd = sb.newInstalls > 0 ? sb.weightedRebateNum / sb.newInstalls : null;
+      sb.avgPaidRebateUsd = sb.paidInstalls > 0 ? sb.totalSpendUsd / sb.paidInstalls : null;
+      sb.costPerAddedUsd = sb.additionalInstalls > 0 ? sb.totalSpendUsd / sb.additionalInstalls : null;
+      sb.ratepayerBillMonthlyUsd = sb.nonSolarHouseholds > 0 ? sb.totalSpendUsd / (sb.nonSolarHouseholds * 60.0) : null;
+      sb.netCostPerTonUsd = sb.additionalLifetimeCo2Tons > 0 ? sb.totalSpendUsd / sb.additionalLifetimeCo2Tons : null;
     }
 
     const inducedSpendUsd = Math.max(0, totalSpendUsd - windfallSpendUsd);
@@ -242,17 +280,17 @@
     const racEq = computeEquityPair(highBlackNew, highBlackRoofs, lowBlackNew, lowBlackRoofs);
 
     const windfallDollarPct =
-      totalSpendUsd > 1 ? Math.max(0.0, Math.min(100.0, (100.0 * windfallSpendUsd) / totalSpendUsd)) : 0.0;
-    const additionalityPct = totalSpendUsd > 1 ? Math.max(0.0, 100.0 - windfallDollarPct) : 0.0;
+      totalSpendUsd > 0 ? Math.max(0.0, Math.min(100.0, (100.0 * windfallSpendUsd) / totalSpendUsd)) : null;
+    const additionalityPct = totalSpendUsd > 0 ? Math.max(0.0, 100.0 - windfallDollarPct) : null;
 
-    const costPerAddedInstallUsd = additionalInstalls > 1 ? totalSpendUsd / additionalInstalls : 0;
-    const ratepayerBillMonthlyUsd = nonSolarHouseholds > 0 ? totalSpendUsd / (nonSolarHouseholds * 60.0) : 0;
+    const costPerAddedInstallUsd = additionalInstalls > 0 ? totalSpendUsd / additionalInstalls : null;
+    const ratepayerBillMonthlyUsd = nonSolarHouseholds > 0 ? totalSpendUsd / (nonSolarHouseholds * 60.0) : null;
 
-    const totCohortInst = Math.max(1e-6, cohortInstalls[0] + cohortInstalls[1] + cohortInstalls[2] + cohortInstalls[3]);
+    const totCohortInst = cohortInstalls.reduce((sum, n) => sum + n, 0);
     const totCohortSp = cohortSpendUsd[0] + cohortSpendUsd[1] + cohortSpendUsd[2] + cohortSpendUsd[3];
-    const cohortInstallSharePct = cohortInstalls.map((v) => (100.0 * v) / totCohortInst);
+    const cohortInstallSharePct = cohortInstalls.map((v) => totCohortInst > 0 ? (100.0 * v) / totCohortInst : null);
     const cohortSpendSharePct =
-      totCohortSp > 1 ? cohortSpendUsd.map((v) => (100.0 * v) / totCohortSp) : cohortInstallSharePct.slice();
+      cohortSpendUsd.map((v) => totCohortSp > 0 ? (100.0 * v) / totCohortSp : null);
 
     const cumulativeYearlyCo2Mt = [0, 0, 0, 0, 0];
     let runningCo2 = 0;
@@ -275,18 +313,26 @@
       windfallDollarPct,
       costPerAddedInstallUsd,
       addedCapacityGw: (newInstalls * 7.0) / 1e6,
+      additionalCapacityGw: (additionalInstalls * 7.0) / 1e6,
+      additionalLifetimeEnergyTwh: (additionalAnnualEnergyKwh * EFFECTIVE_LIFETIME_YRS) / 1e9,
       lifetimeEnergyTwh: (annualEnergyKwh * EFFECTIVE_LIFETIME_YRS) / 1e9,
 
       // Carbon Offset
       lifetimeCo2Mt: lifetimeCo2Tons / 1e6,
       additionalLifetimeCo2Mt: additionalLifetimeCo2Tons / 1e6,
-      netCostPerAddTonUsd: additionalLifetimeCo2Tons > 1 ? totalSpendUsd / additionalLifetimeCo2Tons : 0,
+      netCostPerAddTonUsd: additionalLifetimeCo2Tons > 0 ? totalSpendUsd / additionalLifetimeCo2Tons : null,
 
       // Equity & Distributional Split
+      // A is ZIP income <= threshold or ZIP Black share >= threshold.
+      // Denominators are all qualified roofs. Rates are fractions, not percentages.
+      incomePair: incEq,
+      racePair: racEq,
+      medIncThreshold,
+      medBlackThreshold,
       incomeParityPct: incEq.pct,
       racialParityPct: racEq.pct,
-      lmiHouseholdSharePct: newInstalls > 0 ? (100.0 * lmiInstalls) / newInstalls : 0,
-      lmiSpendSharePct: cohortSpendSharePct[0] + cohortSpendSharePct[1],
+      lmiHouseholdSharePct: newInstalls > 0 ? (100.0 * lmiInstalls) / newInstalls : null,
+      lmiSpendSharePct: totCohortSp > 0 ? cohortSpendSharePct[0] + cohortSpendSharePct[1] : null,
       cohortInstalls,
       cohortSpendUsd,
       cohortInstallSharePct,
@@ -299,7 +345,9 @@
       windfallSpendUsd,
       inducedSpendUsd,
       ratepayerBillMonthlyUsd,
-      avgRebateUsd: newInstalls > 0 ? weightedRebateNum / newInstalls : 0,
+      avgRebateUsd: newInstalls > 0 ? weightedRebateNum / newInstalls : null,
+      avgPaidRebateUsd: paidInstalls > 0 ? totalSpendUsd / paidInstalls : null,
+      paidInstalls,
       subsidizedZipCount,
 
       // Trajectories & Per-ZIP Arrays

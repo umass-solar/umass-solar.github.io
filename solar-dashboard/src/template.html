@@ -1,502 +1,65 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Interactive Solar Incentive Policy Planner: behavior-aware, fixed-budget residential solar rebate optimization across 10,497 U.S. ZIP codes and four household adoption models." />
-  <title>Solar Incentive Policy Planner · Behavior-Aware Fixed-Budget Siting</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d97706'/%3E%3Ccircle cx='16' cy='16' r='5.5' fill='none' stroke='%23fff' stroke-width='2.4'/%3E%3Cpath d='M16 5v3M16 24v3M5 16h3M24 16h3M8.2 8.2l2.1 2.1M21.7 21.7l2.1 2.1M8.2 23.8l2.1-2.1M21.7 10.3l2.1-2.1' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <!-- __STYLES__ -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Compare residential solar rebates, spending and household outcomes in a five-year planning scenario.">
+<title>Solar Incentive Planner</title>
+<!-- __STYLES__ -->
 </head>
 <body>
-  <div class="app-shell">
-
-    <!-- =================================================================== -->
-    <!-- UNIFIED SLIM HEADER + ONE-CLICK QUICK-START SCENARIOS               -->
-    <!-- =================================================================== -->
-    <header class="app-header">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="4"></circle>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
-          </svg>
-        </div>
-        <div class="brand-title-col">
-          <h1>Solar Incentive Planner</h1>
-          <span class="brand-meta">10,497 U.S. ZIPs · 2027–2031 Upfront Rebates</span>
-        </div>
-      </div>
-
-      <div class="header-presets" aria-label="Quick-Start Scenarios">
-        <span class="quickstart-label">Quick start:</span>
-        <button type="button" data-preset="national" class="preset-chip is-active">
-          National <span class="chip-sub">$15.2B</span>
-        </button>
-        <button type="button" data-preset="ma" class="preset-chip">
-          MA <span class="chip-sub">$420M</span>
-        </button>
-        <button type="button" data-preset="il" class="preset-chip">
-          IL <span class="chip-sub">$550M</span>
-        </button>
-        <button type="button" data-preset="wv" class="preset-chip">
-          WV <span class="chip-sub">$95M</span>
-        </button>
-        <button type="button" data-preset="robust" class="preset-chip">
-          Robust Hedge <span class="chip-sub">B1–B4</span>
-        </button>
-      </div>
-
-      <div class="header-actions">
-        <button id="btn-toggle-guide" type="button" class="btn">Guide</button>
-        <button id="btn-theme-toggle" type="button" class="btn" title="Switch light or dark theme">Dark</button>
-        <button id="btn-reset-all" type="button" class="btn btn-ghost">Reset</button>
-      </div>
-    </header>
-
-    <!-- Collapsible 3-Step Quick Guide -->
-    <section id="quick-guide-drawer" class="guide-drawer hidden">
-      <div class="guide-head">
-        <h2>Quick Start: Targeted Solar Rebates in 30 Seconds</h2>
-        <button id="btn-close-guide" type="button" class="btn btn-sm btn-ghost">Close ×</button>
-      </div>
-      <div class="guide-grid">
-        <div class="guide-col">
-          <h3>1. Pick a Scope &amp; Budget</h3>
-          <p>
-            Click any <strong>Quick-Start</strong> chip above—or choose <strong>United States</strong> or a single state under <em>Scope</em>. Drag the 5-year budget slider and all 10,497 ZIPs, tiers, and charts re-optimize live in milliseconds.
-          </p>
-        </div>
-        <div class="guide-col">
-          <h3>2. Plain-English Metrics</h3>
-          <ul>
-            <li><strong>Caused Installs:</strong> Net-new solar homes above what installs at $0 rebate.</li>
-            <li><strong>Windfall Share:</strong> Share of spend paid to homes that would adopt anyway.</li>
-            <li><strong>Equity Parity:</strong> 100% means equal adoption rates across income or racial groups.</li>
-          </ul>
-        </div>
-        <div class="guide-col">
-          <h3>3. Stress-Test Behavior &amp; Export</h3>
-          <p>
-            Models <code>B1–B4</code> all match pre-2026 history yet respond differently to new rebates. Use <strong>Behavior Stress Lab</strong> to pair <em>Behavior-Robust</em> targeting with <em>Annual Re-Pricing</em>, then export in <strong>State Ledger</strong>.
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <!-- =================================================================== -->
-    <!-- STREAMLINED 4-CONTROL PRIMARY DECK                                  -->
-    <!-- =================================================================== -->
-    <section class="control-deck" aria-label="Core Policy Controls">
-      <div class="ctrl-group">
-        <label for="ctrl-scope" class="ctrl-label">Planning Scope</label>
-        <select id="ctrl-scope" class="select-input"></select>
-      </div>
-
-      <div class="ctrl-group">
-        <label for="ctrl-plan" class="ctrl-label">Policy Strategy</label>
-        <select id="ctrl-plan" class="select-input">
-          <optgroup label="Targeted Schedules (Fixed Budget)">
-            <option value="balanced" selected>Balanced Targeted (Recommended)</option>
-            <option value="behavior_robust">Behavior-Robust (Hedged B1–B4)</option>
-            <option value="carbon_max">Carbon-Efficient (Max CO₂/$)</option>
-            <option value="equity_first">Equitable Access (LMI &amp; Parity)</option>
-            <option value="energy_max">Clean Power Max (Max kWh/$)</option>
-            <option value="custom">Custom Weights (Edit in Tab 2)</option>
-          </optgroup>
-          <optgroup label="Untargeted Flat Benchmarks">
-            <option value="equal_budget_flat">Equal-Budget Flat (Same Cap, K=1)</option>
-            <option value="flat_4000">Moderate Flat ($4,000 / 22.9%)</option>
-            <option value="legacy_30">Legacy 30% Flat ($5,250)</option>
-            <option value="zero_subsidy">Zero Subsidy ($0 Counterfactual)</option>
-          </optgroup>
-        </select>
-      </div>
-
-      <div class="ctrl-group" id="budget-ctrl-wrap">
-        <div class="ctrl-label-row">
-          <label id="lbl-budget-title" for="ctrl-budget" class="ctrl-label">5-Yr National Budget</label>
-          <span id="ctrl-budget-val" class="ctrl-value-readout">$15.2B · $3.0B/yr</span>
-        </div>
-        <input id="ctrl-budget" type="range" min="3.0" max="35.0" step="0.2" value="15.2" class="range-slider" />
-        <div id="budget-scale-ticks" class="slider-ticks mono">
-          <span>$3B</span><span>$15.2B ref</span><span>$35B</span>
-        </div>
-      </div>
-
-      <div class="ctrl-group">
-        <label for="ctrl-behavior" class="ctrl-label">Household Behavior</label>
-        <select id="ctrl-behavior" class="select-input">
-          <option value="B1">B1 · Payback Rule (Areas)</option>
-          <option value="B2" selected>B2 · Credit &amp; Discounting (Cohorts)</option>
-          <option value="B3">B3 · Neighbor Visibility (Peers)</option>
-          <option value="B4">B4 · Intertemporal Timing (Years)</option>
-        </select>
-      </div>
-    </section>
-
-    <!-- =================================================================== -->
-    <!-- WHISPER-CLEAN SUMMARY + INLINE BASELINE PICKER + 5 KPI CARDS        -->
-    <!-- =================================================================== -->
-    <section class="summary-strip">
-      <div id="executive-takeaway" class="insight-text">Loading solar policy engine…</div>
-      <div class="baseline-picker">
-        <label for="ctrl-baseline">Compare vs.</label>
-        <select id="ctrl-baseline" class="select-input select-sm">
-          <option value="equal_budget_flat" selected>Equal-Budget Flat</option>
-          <option value="legacy_30">Legacy 30% ($5,250)</option>
-          <option value="flat_4000">Moderate Flat ($4,000)</option>
-          <option value="zero_subsidy">Zero Subsidy ($0)</option>
-        </select>
-      </div>
-    </section>
-
-    <section class="kpi-strip" aria-label="Key Policy Metrics">
-      <div class="kpi-card">
-        <div class="kpi-label">Cost / Caused Home</div>
-        <div id="kpi-cost-val" class="kpi-value">—</div>
-        <div id="kpi-cost-sub" class="kpi-sub">—</div>
-        <div id="kpi-cost-delta" class="kpi-delta delta-neutral">—</div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-label">5-Yr Spend &amp; Bill</div>
-        <div id="kpi-spend-val" class="kpi-value">—</div>
-        <div id="kpi-spend-sub" class="kpi-sub">—</div>
-        <div id="kpi-spend-delta" class="kpi-delta delta-neutral">—</div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-label">Caused Installs (5-Yr)</div>
-        <div id="kpi-inst-val" class="kpi-value">—</div>
-        <div id="kpi-inst-sub" class="kpi-sub">—</div>
-        <div id="kpi-inst-delta" class="kpi-delta delta-neutral">—</div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-label">25-Yr CO₂ Avoided</div>
-        <div id="kpi-co2-val" class="kpi-value">—</div>
-        <div id="kpi-co2-sub" class="kpi-sub">—</div>
-        <div id="kpi-co2-delta" class="kpi-delta delta-neutral">—</div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-label">Equity &amp; LMI Share</div>
-        <div id="kpi-eq-val" class="kpi-value">—</div>
-        <div id="kpi-eq-sub" class="kpi-sub">—</div>
-        <div id="kpi-eq-delta" class="kpi-delta delta-neutral">—</div>
-      </div>
-    </section>
-
-    <!-- =================================================================== -->
-    <!-- WORKSPACE TABS                                                      -->
-    <!-- =================================================================== -->
-    <nav class="tabs-row" aria-label="Dashboard Workspaces">
-      <div class="tab-list" role="tablist">
-        <button id="tab-btn-map" type="button" class="tab-btn is-active" role="tab">1. Map &amp; ZIP Receipt</button>
-        <button id="tab-btn-objectives" type="button" class="tab-btn" role="tab">2. Trade-Offs &amp; Equity</button>
-        <button id="tab-btn-behavior" type="button" class="tab-btn" role="tab">3. Behavior Stress Lab</button>
-        <button id="tab-btn-states" type="button" class="tab-btn" role="tab">4. State Ledger &amp; Export</button>
-      </div>
-      <div id="tab-context-hint" class="tab-hint">Click any ZIP dot or tier card to inspect</div>
-    </nav>
-
-    <!-- =================================================================== -->
-    <!-- TAB 1: MAP, STATUTORY TIERS & LOCAL ZIP POLICY RECEIPT              -->
-    <!-- =================================================================== -->
-    <section id="tab-pane-map" class="grid-map">
-      <div class="card">
-        <div class="card-head" style="align-items:center;">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <h2 id="map-panel-heading" class="card-title">United States · 10,497 ZIP Codes</h2>
-            <button id="btn-exit-state" type="button" class="btn btn-sm btn-primary hidden">← All 50 States</button>
-          </div>
-          <div style="display:flex;align-items:center;gap:7px;">
-            <label for="ctrl-map-layer" class="ctrl-label">Layer:</label>
-            <select id="ctrl-map-layer" class="select-input select-sm">
-              <option value="rebate" selected>Upfront Rebate ($)</option>
-              <option value="added_adoption">Caused Solar (% Roofs)</option>
-              <option value="windfall_share">Windfall Share (%)</option>
-              <option value="co2_intensity">Grid Carbon (tCO₂/yr)</option>
-              <option value="median_income">Median Income ($k)</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="map-stage">
-          <canvas id="zip-map-canvas" class="map-canvas"></canvas>
-          <div id="zip-map-tooltip" class="floating-tooltip hidden"></div>
-        </div>
-
-        <div class="map-footer">
-          <div class="legend-wrap">
-            <div id="map-legend-bar" class="legend-bar"></div>
-            <div id="map-legend-labels" class="legend-labels"></div>
-          </div>
-
-          <div class="tiers-header">
-            <div class="tiers-title-meta">
-              <strong style="color:var(--ink);">Active Statutory Tiers</strong>
-              <span id="solver-cert-pill" class="solver-pill">—</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:7px;">
-              <span class="ctrl-label">Tiers:</span>
-              <div id="tier-count-seg" class="seg-group" role="group" aria-label="Number of Statutory Tiers">
-                <button type="button" class="seg-btn" data-tiers="1">1 Flat</button>
-                <button type="button" class="seg-btn" data-tiers="3">3 Tiers</button>
-                <button type="button" class="seg-btn is-active" data-tiers="5">5 Tiers</button>
-                <button type="button" class="seg-btn" data-tiers="9">9 Bands</button>
-              </div>
-            </div>
-          </div>
-
-          <div id="tier-schedule-pills" class="tier-grid"></div>
-        </div>
-      </div>
-
-      <!-- Auditable Local ZIP Policy Receipt -->
-      <aside class="card" aria-label="Local ZIP Policy Receipt">
-        <div class="receipt-header">
-          <div>
-            <div class="receipt-kicker">ZIP Policy Receipt</div>
-            <h3 id="zip-receipt-title" class="receipt-title">ZIP 25301 · West Virginia</h3>
-          </div>
-          <div class="zip-search-row">
-            <input id="zip-search-input" type="text" maxlength="5" placeholder="ZIP…" aria-label="Search 5-digit ZIP code" class="text-input" />
-            <button id="btn-zip-search" type="button" class="btn btn-sm btn-primary">Go</button>
-          </div>
-        </div>
-
-        <div class="sample-zips" aria-label="Archetypal sample ZIP codes">
-          <button type="button" class="sample-zip-btn" data-sample-zip="25301" title="Charleston, WV — Coal Grid &amp; LMI">25301 WV</button>
-          <button type="button" class="sample-zip-btn" data-sample-zip="60623" title="Chicago, IL — High-Carbon &amp; LMI">60623 IL</button>
-          <button type="button" class="sample-zip-btn" data-sample-zip="01104" title="Springfield, MA — Lower Income">01104 MA</button>
-          <button type="button" class="sample-zip-btn" data-sample-zip="02421" title="Lexington, MA — Affluent Self-Sustaining">02421 MA</button>
-          <button type="button" class="sample-zip-btn" data-sample-zip="90210" title="Beverly Hills, CA — Affluent Self-Sustaining">90210 CA</button>
-        </div>
-
-        <div id="zip-receipt-body"></div>
-      </aside>
-    </section>
-
-    <!-- =================================================================== -->
-    <!-- TAB 2: PRIORITIES, WHO GETS PAID & PARETO TRADE-OFFS                -->
-    <!-- =================================================================== -->
-    <section id="tab-pane-objectives" class="grid-tradeoffs hidden">
-      <div class="stack">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Policy Priority Weights</h2>
-              <p class="card-subtitle">Windfall is priced automatically through the budget cap—set your four societal weights.</p>
-            </div>
-            <button id="btn-reset-weights" type="button" class="btn btn-sm">Reset Balanced</button>
-          </div>
-
-          <div class="stack" style="gap:11px;">
-            <div class="weight-row">
-              <div class="weight-meta">
-                <span class="weight-name">Avoided Carbon (CO₂)</span>
-                <span id="val-wCO" class="weight-pct">30%</span>
-              </div>
-              <input id="slider-wCO" type="range" min="0" max="100" step="5" value="85" class="range-slider" />
-            </div>
-
-            <div class="weight-row">
-              <div class="weight-meta">
-                <span class="weight-name">Clean Energy Generation (kWh)</span>
-                <span id="val-wEG" class="weight-pct">12%</span>
-              </div>
-              <input id="slider-wEG" type="range" min="0" max="100" step="5" value="35" class="range-slider" />
-            </div>
-
-            <div class="weight-row">
-              <div class="weight-meta">
-                <span class="weight-name">Income Equity (Lower-Income ZIPs)</span>
-                <span id="val-wIE" class="weight-pct">29%</span>
-              </div>
-              <input id="slider-wIE" type="range" min="0" max="100" step="5" value="80" class="range-slider" />
-            </div>
-
-            <div class="weight-row">
-              <div class="weight-meta">
-                <span class="weight-name">Racial Equity (Underserved ZIPs)</span>
-                <span id="val-wRE" class="weight-pct">29%</span>
-              </div>
-              <input id="slider-wRE" type="range" min="0" max="100" step="5" value="80" class="range-slider" />
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Who Gets Paid?</h2>
-              <p class="card-subtitle">How every $100 splits between net-new vs. windfall homes and across income brackets.</p>
-            </div>
-          </div>
-          <div id="distributional-breakdown-body" class="stack" style="gap:13px;"></div>
-        </div>
-      </div>
-
-      <div class="stack">
-        <div class="card">
-          <div class="card-head" style="align-items:center;">
-            <div>
-              <h2 class="card-title">Multi-Objective Pareto Frontier</h2>
-              <p class="card-subtitle">Targeted schedules (circles) vs. flat benchmarks (squares). Click any point to switch.</p>
-            </div>
-            <select id="ctrl-pareto-axis" class="select-input select-sm">
-              <option value="equity_vs_carbon" selected>Income Parity vs. Caused CO₂</option>
-              <option value="racial_vs_carbon">Racial Parity vs. Caused CO₂</option>
-              <option value="budget_vs_carbon">5-Yr Spend vs. Caused CO₂</option>
-              <option value="lmi_vs_added">LMI $ Share vs. Caused Installs</option>
-            </select>
-          </div>
-          <div class="chart-box">
-            <canvas id="chart-pareto" class="chart-canvas"></canvas>
-            <div id="pareto-tooltip" class="floating-tooltip hidden" style="width:210px;"></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head" style="align-items:center;">
-            <div>
-              <h2 class="card-title">5-Year Rollout Trajectory (2027–2031)</h2>
-              <p class="card-subtitle">Annual net-new deployments, cumulative carbon offset, and outlay vs. baseline.</p>
-            </div>
-            <select id="ctrl-traj-metric" class="select-input select-sm">
-              <option value="caused_installs" selected>Annual Caused Installs</option>
-              <option value="total_installs">Annual Total Installs</option>
-              <option value="co2_rate">Cumulative Caused CO₂ (Mt/yr)</option>
-              <option value="spend">Annual Spend ($/yr)</option>
-            </select>
-          </div>
-          <div class="chart-box-sm">
-            <canvas id="chart-trajectory" class="chart-canvas"></canvas>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- =================================================================== -->
-    <!-- TAB 3: BEHAVIORAL UNCERTAINTY & CLOSED-LOOP ANNUAL RE-PRICING       -->
-    <!-- =================================================================== -->
-    <section id="tab-pane-behavior" class="stack hidden">
-      <div class="card stress-banner">
-        <div style="max-width:660px;">
-          <h2 class="card-title">Stress-Test Against Four Orthogonal Behavior Models (B1–B4)</h2>
-          <p class="card-subtitle">
-            All four models match pre-2026 history yet diverge across areas (<code>B1</code>), income cohorts (<code>B2</code>), peer saturation (<code>B3</code>), and years (<code>B4</code>). Pair <strong>Behavior-Robust</strong> targeting with <strong>Damped Annual Re-Pricing</strong> (±20%/yr ramp cap) to protect fixed budgets.
-          </p>
-        </div>
-        <div class="stress-actions">
-          <label class="switch-wrap" for="ctrl-annual-reprice">
-            <input id="ctrl-annual-reprice" type="checkbox" checked class="switch-input" />
-            <span class="switch-track"></span>
-            <span>Annual Re-Pricing</span>
-          </label>
-          <button id="btn-activate-robust" type="button" class="btn btn-primary">Apply Behavior-Robust Hedge</button>
-        </div>
-      </div>
-
-      <div id="behavior-cards-grid" class="behavior-cards"></div>
-
-      <div class="grid-two">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h3 class="card-title">Budget Protection Audit (B1–B4)</h3>
-              <p class="card-subtitle">Realized 5-year spend vs. fixed budget cap when true behavior differs from plan.</p>
-            </div>
-          </div>
-          <div class="chart-box-sm">
-            <canvas id="chart-behavior-stress" class="chart-canvas"></canvas>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h3 class="card-title">Income-Cohort Adoption Response (Selected ZIP)</h3>
-              <p class="card-subtitle">5-year adoption share by income bracket; dashed line marks active ZIP rebate.</p>
-            </div>
-          </div>
-          <div class="chart-box-sm">
-            <canvas id="chart-household-curve" class="chart-canvas"></canvas>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head" style="align-items:center;">
-          <div>
-            <h3 class="card-title">Cross-Model Stress Matrix (Click any row to plan under that model)</h3>
-            <p class="card-subtitle">Spatial Regret measures targeting loss vs. an oracle optimized directly for that model at equal spend.</p>
-          </div>
-          <span id="reprice-status-pill" class="pill pill-good">Closed-Loop Annual Re-Pricing ON</span>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>If Real Households Follow</th>
-                <th class="num">Caused Installs</th>
-                <th class="num">Cost / Added</th>
-                <th class="num">Windfall</th>
-                <th class="num">Spatial Regret</th>
-                <th class="num">Net $/tCO₂</th>
-                <th class="num">5-Yr Spend (vs. Locked)</th>
-              </tr>
-            </thead>
-            <tbody id="behavior-matrix-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- =================================================================== -->
-    <!-- TAB 4: STATE LEDGER & EXPORTS                                       -->
-    <!-- =================================================================== -->
-    <section id="tab-pane-states" class="card hidden">
-      <div class="card-head" style="align-items:center;flex-wrap:wrap;">
-        <div>
-          <h2 class="card-title">50-State + D.C. Impact Ledger</h2>
-          <p class="card-subtitle">Click any column header to sort, or click a state row to zoom into its ZIP map.</p>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <input id="state-table-search" type="text" placeholder="Filter state…" aria-label="Filter states" class="text-input" style="width:150px;" />
-          <button id="btn-export-brief" type="button" class="btn btn-sm">Policy Brief (.md)</button>
-          <button id="btn-export-states" type="button" class="btn btn-sm">State CSV</button>
-          <button id="btn-export-zips" type="button" class="btn btn-sm btn-primary">ZIP Schedule CSV</button>
-        </div>
-      </div>
-
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th data-sort-state="name" data-label="State" class="sortable">State ↕</th>
-              <th data-sort-state="avgRebateUsd" data-label="Avg Rebate" class="num sortable">Avg Rebate ↕</th>
-              <th data-sort-state="totalSpendM" data-label="5-Yr Spend" class="num sortable">5-Yr Spend ↕</th>
-              <th data-sort-state="ratepayerBillMonthlyUsd" data-label="Non-Solar Bill" class="num sortable">Non-Solar Bill ↕</th>
-              <th data-sort-state="additionalInstalls" data-label="Caused Installs" class="num sortable">Caused Installs ↕</th>
-              <th data-sort-state="costPerAddedUsd" data-label="Cost / Added" class="num sortable">Cost / Added ↕</th>
-              <th data-sort-state="windfallDollarPct" data-label="Windfall" class="num sortable">Windfall ↕</th>
-              <th data-sort-state="lmiSharePct" data-label="LMI $ Share" class="num sortable">LMI $ Share ↕</th>
-              <th data-sort-state="netCostPerTonUsd" data-label="Net $/tCO₂" class="num sortable">Net $/tCO₂ ↕</th>
-            </tr>
-          </thead>
-          <tbody id="states-ledger-tbody"></tbody>
-        </table>
-      </div>
-    </section>
-
+<a href="#view" class="skip">Skip to results</a>
+<header>
+  <div class="wrap mast">
+    <div class="brand">
+      <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
+        <defs><linearGradient id="panelColor" x2="1" y2=".35"><stop stop-color="#008f86"/><stop offset=".55" stop-color="#056997"/><stop offset="1" stop-color="#073666"/></linearGradient></defs>
+        <g fill="none" stroke="#2f6b4f" stroke-width="2.2" stroke-linecap="round"><path d="M20 2v4M6 8l3 3M34 8l-3 3M2 19h4M38 19h-4"/></g>
+        <path fill="#67b42c" d="M10 20a10 10 0 0 1 20 0Z"/>
+        <path d="M7 20h26l5 15H2Z" fill="url(#panelColor)"/><path stroke="white" stroke-width="1.7" fill="none" d="M14.8 20l-2 15m12.4-15 2 15M4 27h32"/>
+      </svg>
+      <span>Solar Incentive Planner</span><span class="years">2027–2031</span>
+    </div>
+    <div class="actions"><button data-page="guide" class="ghost" id="quick"></button><button class="primary" id="exports" data-do="export"></button></div>
   </div>
-
-  <!-- __BUNDLED_SCRIPTS__ -->
+  <nav class="wrap" id="nav" aria-label="Planner sections"></nav>
+</header>
+<noscript>This planner needs JavaScript to run the simulations. Open the downloaded index.html in a browser with JavaScript enabled.</noscript>
+<div class="wrap shell" id="shell">
+  <aside id="settings" aria-label="Plan settings">
+    <div class="card setup">
+      <div class="between"><h2>Plan settings</h2><button data-do="reset" id="reset" class="link">Reset</button></div>
+      <div class="field"><label for="scope">Planning region</label><select id="scope"></select></div>
+      <div class="field">
+        <label for="budget">Five-year budget</label>
+        <div class="unit"><span>$</span><input id="budget" type="number" inputmode="decimal" aria-describedby="budgetUnit budgetHelp budgetError"><span id="budgetUnit"></span></div>
+        <input id="budgetRange" aria-label="Adjust five-year budget" type="range">
+        <div class="between hint" id="budgetHelp"></div><div id="budgetError" class="hint error" role="alert"></div>
+      </div>
+      <div class="rule"></div>
+      <div class="field"><label for="strategy">Rebate strategy</label><select id="strategy"></select><p class="hint" id="goal"></p></div>
+      <div id="tierField" class="field">
+        <fieldset><legend>Rebate tiers</legend><div id="tierOptions" class="seg"></div></fieldset>
+        <p class="hint">Includes the $0 tier. Choose <b>1</b> for a uniform rebate.</p>
+      </div>
+      <div class="field"><label for="model">Household response</label><select id="model"></select><p class="hint" id="modelHint"></p></div>
+      <details id="weightsBlock">
+        <summary>Priority weights</summary>
+        <p class="hint">Adjust relative importance. Weights are scaled to 100% and at least one must be positive.</p>
+        <div id="weights"></div>
+      </details>
+    </div>
+    <p class="sidehint">Upfront rebates for 7 kW rooftop systems. Estimates cover sampled ZIP codes only.</p>
+  </aside>
+  <main id="view" tabindex="-1">
+    <div id="context"></div>
+    <div id="results"></div>
+  </main>
+</div>
+<footer class="wrap"><span>Solar Incentive Planner &nbsp; / &nbsp; Research scenarios · 2027–2031</span><button class="link" data-do="methods">Data and methods</button></footer>
+<div class="sr" role="status" aria-live="polite" id="notice"></div>
+<dialog id="dialog" aria-labelledby="dialogTitle"><div class="between"><h2 id="dialogTitle"></h2><button class="icon" aria-label="Close" data-do="close">×</button></div><div id="dialogBody"></div></dialog>
+<div id="print"></div>
+<!-- __BUNDLED_SCRIPTS__ -->
 </body>
 </html>

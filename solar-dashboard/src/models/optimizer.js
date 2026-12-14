@@ -6,7 +6,7 @@
  *   - Stage 1: Cached 10,497-ZIP x 9-level Float32Array response surfaces
  *   - Stage 2: Millisecond Lagrangian dual MCKP solver + Proposition 1 gap bound
  *   - Stage 3: K-tier statutory bracket compression (K in {1, 3, 5, 9})
- *   - Ex-Ante: Behavior-Robust schedule hedged across B1-B4 (theta = 0.55)
+ *   - Ex-Ante: Hedge over distinct fixed-offer models (theta = 0.55)
  *   - Ex-Post: Closed-Loop Annual Re-Pricing (Algorithm 2) + spatial regret R
  */
 
@@ -21,7 +21,7 @@
     balanced: {
       id: "balanced",
       name: "Balanced Targeted",
-      dropdownLabel: "Balanced Targeted (Recommended)",
+      dropdownLabel: "Balanced Targeted",
       category: "targeted",
       isDynamic: true,
       isRobust: false,
@@ -31,12 +31,12 @@
     behavior_robust: {
       id: "behavior_robust",
       name: "Behavior-Robust",
-      dropdownLabel: "Behavior-Robust (Hedged B1–B4)",
+      dropdownLabel: "Behavior-Robust (Hedged B1–B3)",
       category: "targeted",
       isDynamic: true,
       isRobust: true,
       weights: { wCO: 85, wEG: 35, wIE: 80, wRE: 80 },
-      tagline: "Hedges spatial targeting across all four behavior models (55% mean + 45% worst-case)."
+      tagline: "For each offer, gives 55% weight to average value across distinct models and 45% to the lowest value."
     },
     carbon_max: {
       id: "carbon_max",
@@ -86,7 +86,7 @@
       isDynamic: true,
       isFlatBudgetMatched: true,
       weights: { wCO: 25, wEG: 25, wIE: 25, wRE: 25 },
-      tagline: "Uniform flat rebate calibrated to spend the exact same fixed budget B across all ZIPs."
+      tagline: "One rebate fitted to the same budget. Rounding and estimated uptake can change projected spending."
     },
     flat_4000: {
       id: "flat_4000",
@@ -355,8 +355,10 @@
         const costGrid = spendArr;
 
         if (planDef.isRobust) {
-          // Section 5.2 Eq. (9): Behavior-Robust value surface across B1..B4
-          const modelSurfs = BEH_IDS.map((b) => {
+          // Section 5.1, Eq. (11). Fixed offers give B1 and B4 the same
+          // response. Include that response only once in the hedge.
+          const distinctModels = ["B1", "B2", "B3"];
+          const modelSurfs = distinctModels.map((b) => {
             const s = ensureSurface(data, b).buffers;
             let nBar = 0;
             for (let i = 0; i < Z; i++) {
@@ -375,14 +377,14 @@
               const idx = base + m;
               let sumNorm = 0;
               let minNorm = Infinity;
-              for (let k = 0; k < 4; k++) {
+              for (let k = 0; k < modelSurfs.length; k++) {
                 const { s, invNBar } = modelSurfs[k];
                 const dN = Math.max(0, s.installs[idx] - s.installs[base]);
                 const vNorm = dN * sz * invNBar;
                 sumNorm += vNorm;
                 if (vNorm < minNorm) minNorm = vNorm;
               }
-              valGrid[idx] = ROBUST_THETA * (sumNorm * 0.25) + (1.0 - ROBUST_THETA) * minNorm;
+              valGrid[idx] = ROBUST_THETA * (sumNorm / modelSurfs.length) + (1.0 - ROBUST_THETA) * minNorm;
             }
           }
         } else {
@@ -697,10 +699,10 @@
   }
 
   /**
-   * Algorithm 2: Closed-Loop Annual Re-Pricing Under Uncertain Behavior (Section 5.3).
+   * Algorithm 2: Annual adjustments under uncertain behavior (v2 §5.2).
    * Observes realized uptake at the end of EVERY year t = 0..3 under b_true,
    * updates damped level correction alpha_{t+1}, and bisects tier multiplier r_{t+1}
-   * (with ramp bound |r_{t+1} - r_t| <= 0.75) so forecast remaining spend matches B_rem.
+   * (with ramp bound |r_{t+1} - r_t| <= 0.20) to target the remaining budget.
    */
   function simulateClosedLoopMultipliers(data, baseSchedule, bPlan, bTrue, targetBudgetUsd, filterStateIdx) {
     const beh = global.SolarBehavior;
@@ -733,8 +735,6 @@
       rem3[k] = rem * z[19];
     }
 
-    // Deterministic stratified stride only inside the inner forecast bisection for <20ms speed
-    const forecastStride = A > 1400 ? 4 : 1;
     const mults = [1.0, 1.0, 1.0, 1.0, 1.0];
     let bRem = targetBudgetUsd;
     const RAMP_BOUND = 0.20; // |r_{t+1} - r_t| <= Delta_r (mutes B4 timing swings while tracking B3 waves)
@@ -797,7 +797,7 @@
 
         const forecastRemainingSpend = (rCand) => {
           let sp = 0;
-          for (let k = 0; k < A; k += forecastStride) {
+          for (let k = 0; k < A; k++) {
             const i = activeZips[k];
             const z = zips[i];
             const stRef = stRefs[z[1]];
@@ -822,7 +822,7 @@
               sp += dt * reb;
             }
           }
-          return sp * forecastStride;
+          return sp;
         };
 
         let rLo = Math.max(0.15, rT - RAMP_BOUND);
@@ -849,8 +849,10 @@
     const objMod = global.SolarObjectives;
     const hasFilter = typeof filterStateIdx === "number" && filterStateIdx >= 0;
     const scopeStateIdx = hasFilter ? filterStateIdx : -1;
-    const targetBudgetUsd = policyResult.evaluation.totalSpendUsd;
-    const canReprice = Boolean(annualReprice) && policyResult.planDef.isDynamic && targetBudgetUsd > 1e6;
+    // Grouping and rounding can miss the target even if the household
+    // response matches expectations. Correct toward the entered budget.
+    const targetBudgetUsd = policyResult.targetBudgetUsd;
+    const canReprice = Boolean(annualReprice) && policyResult.planDef.isDynamic && targetBudgetUsd > 0;
 
     const scores = computeZipScores(data, policyResult.weights, scopeStateIdx);
 
@@ -870,7 +872,7 @@
       let activeEv = lockedEv;
       let mults = [1.0, 1.0, 1.0, 1.0, 1.0];
 
-      if (canReprice && bTrue !== policyResult.behaviorId) {
+      if (canReprice) {
         mults = simulateClosedLoopMultipliers(
           data,
           policyResult.rebateSchedule,
@@ -889,9 +891,10 @@
         );
       }
 
-      // 2. Oracle V*(b_true) at the exact same realized spend (Eq. 8 spatial targeting regret)
-      let regretPct = 0.0;
-      if (policyResult.planDef.isDynamic && activeEv.totalSpendUsd > 1e6) {
+      // 2. Approximate regret against the nine-level fixed-offer solution at
+      // realized spending. A missing comparison is distinct from zero loss.
+      let regretPct = null;
+      if (policyResult.planDef.isDynamic && activeEv.totalSpendUsd > 0) {
         const oracleVal = solveOracleValueFast(
           data,
           bTrue,
@@ -903,7 +906,7 @@
         regretPct =
           oracleVal > 1e-6
             ? Math.max(0.0, Math.min(100.0, ((oracleVal - realizedVal) / oracleVal) * 100.0))
-            : 0.0;
+            : null;
       }
 
       return {
@@ -913,6 +916,8 @@
         citation: behMod.BEHAVIOR_MODELS[bTrue].citation,
         isPlanningModel: bTrue === policyResult.behaviorId,
         annualMultipliers: mults,
+        lockedEv,
+        activeEv,
         lockedSpendUsd: lockedEv.totalSpendUsd,
         lockedSpendB: lockedEv.totalSpendB,
         lockedSpendM: lockedEv.totalSpendM,
@@ -940,11 +945,9 @@
     const pDef = POLICY_PLANS[pid] || POLICY_PLANS.balanced;
     const isFixed = !pDef.isDynamic;
     const hasState = typeof baseConfig.filterStateIdx === "number" && baseConfig.filterStateIdx >= 0;
-    const budgetKey = isFixed
-      ? "fixed"
-      : hasState
-      ? `M${(baseConfig.stateBudgetM || 420).toFixed(0)}`
-      : `B${(baseConfig.budgetCapB || 15.2).toFixed(2)}`;
+    // Fixed offers also carry targetBudgetUsd into comparison and export.
+    // Keep the precise user input in the cache key for every plan type.
+    const budgetKey = hasState ? baseConfig.stateBudgetM : baseConfig.budgetCapB;
 
     const key = [
       pid,

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design and review • Solar Incentive Planner</title>
+<style>
+*{box-sizing:border-box}body:before{content:"";display:block;height:6px;background:linear-gradient(90deg,#67b42c,#008f86 52%,#073666)}body{margin:0;color:#1d252c;background:#f3f8f7;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}main{max-width:970px;margin:0 auto;padding:40px 5% 60px}header{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;padding-bottom:20px;border-bottom:1px solid #bccbd7}header b{color:#2f6b4f}a{color:#2f6b4f;font-weight:600}h1,h2,h3{color:#073666;letter-spacing:-.03em;line-height:1.2}h1{font-size:clamp(30px,5vw,44px);max-width:780px;margin:32px 0 14px}h2{margin-top:0;font-size:23px}h3{font-size:17px;margin-bottom:4px}p{margin:6px 0 16px}.lead{font-size:18px;color:#24485b}section{background:white;padding:clamp(16px,3vw,30px);margin:20px 0;border:1px solid #d6e1e9;border-radius:12px}section>:last-child{margin-bottom:0}.ex{padding:16px 20px;background:linear-gradient(105deg,#eef7f3,#edf6fa);border-left:4px solid #008f86}table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;vertical-align:top;padding:12px 10px;border-bottom:1px solid #d6e1e9}th{font-weight:600}thead{background:#edf6fa}tbody th{width:25%}footer{color:#3c505c;font-size:14px}a:focus-visible{outline:3px solid #056997}ol{padding-left:23px}li{margin:12px 0;padding-left:5px}@media(max-width:530px){table{font-size:14px}th,td{padding:8px 5px}tbody th{width:31%}}@media print{body{background:white;font-size:11pt}main{padding:0}a{display:none}section{padding:10px;border:0}tr,li,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}}
+</style>
+</head>
+<body><main>
+<header><b>Solar Incentive Planner</b><a href="index.html">Open the planner →</a></header>
+<h1>What changes when the rebate varies by ZIP code?</h1>
+<p class="lead">A program can move more money to lower-income households while adding fewer systems. The planner shows where those goals align and where a decision is needed.</p>
+<section><h2>Design plan</h2>
+<p>The simplified dashboard opened with a map and a long set of technical controls. Analysts first need to know what their budget buys. The new order follows the questions they need to answer in a program review.</p>
+<table><thead><tr><th scope="col">Decision</th><th scope="col">How the planner supports it</th></tr></thead><tbody>
+<tr><th scope="row">Set a budget</th><td>Choose a single planning region, a five-year target and a strategy. The opening view separates projected spending from the target and compares the selected plan with a uniform offer. Show shortfalls and overruns explicitly.</td></tr>
+<tr><th scope="row">Judge the trade-off</th><td>Read four measures first. Then compare spending by income and see how much of each $100 pays for installations expected anyway. Use the full table for definitions and differences. Compare tier limits and priorities on aligned scales.</td></tr>
+<tr><th scope="row">Explain an offer</th><td>Inspect one ZIP receipt and pin a second. Compare the same 7 kW purchase, the household cost, payback and adoption with and without the rebate. The searchable ZIP list provides the map values without a pointer.</td></tr>
+<tr><th scope="row">Test the budget</th><td>Keep the ZIP assignments fixed while varying household response. Compare unchanged offers with annual adjustments, inspect the yearly balance and check what happens to adoption and access.</td></tr>
+<tr><th scope="row">Brief a decision maker</th><td>Export a brief with the selected settings and detailed annual, state, ZIP and stress files. Every CSV identifies the planning region, time period, budget and household assumptions.</td></tr>
+</tbody></table></section>
+<section><h2>Three ways to use the same model</h2>
+<h3>Utility program staff</h3><p>Paste the ZIP codes served by the utility. Check which entries matched and what the program would cost if recovered locally. ZIP codes can cross service boundaries. Use actual customer counts and rate design before estimating a bill change.</p>
+<h3>State incentive designers</h3><p>Choose a state budget. Compare one, three, five and nine tiers. Check household payments alongside installation rates across ZIP groups. An increase in one measure can coexist with a decline in the other.</p>
+<h3>Federal analysts</h3><p>Start with the national allocation. Sort state outcomes, open a state’s portion of the national plan, then choose the state as a new planning region only if a separate state budget is intended.</p>
+<div class="ex"><b>Quick-start check.</b> For the Massachusetts $420 million scenario, the financing model projects 19,015 additional systems with five tiers and 19,328 with a $5,500 uniform offer. The under-$75,000 payment share rises from 28.5% to 43.8%. The projected payments are $417.2 million and $417.4 million respectively. These figures illustrate a choice, without establishing which approach an agency should adopt.</div>
+</section>
+<section><h2>How the two drafts informed the design</h2>
+<p>The original <i>Behavior-Aware Dynamic Incentive Design for Residential Solar</i> draft motivates the interactive controls, four household models, ZIP receipts, distributional checks, spending paths and exports. The revised <i>Targeting Residential Solar Rebates under a Fixed Budget</i> draft sharpens the distinction between systems receiving payments and additional systems, and between assigning tiers and revising their amounts.</p>
+<p>Every plan uses the revised paper’s rules. With fixed offers, timing matches payback and the hedge uses the three distinct responses. All four household responses are available for budget testing. The tutorial starts with the financing model.</p>
+<p>A $0 offer adds zero systems, an undefined spending share is blank, and annual differences use the corresponding no-rebate year. Annual adjustments aim at the entered budget and include all active ZIP codes in the forecast. The initial allocation method and household dataset are preserved.</p>
+<p>Both papers describe planned experiments. The dashboard reports its own simulations. The bound on the ungrouped allocation does not cover tier grouping, rounding or later adjustments.</p>
+</section>
+<section><h2>Three review passes</h2>
+<ol>
+<li><b>Policy calculations.</b> Checked all 51 jurisdictions, the national sample, the Massachusetts tutorial, zero rebates, tier settings and all four household responses. The included model suite checks 139 configurations, 154,808 ZIP assignments and 12 stress rows. Area checks compare the selected ZIP codes with regional totals.</li>
+<li><b>Clarity and access.</b> Replaced overlapping trade-off markers with aligned bars and direct values. Inspected rendered map examples, including narrow layouts. Checked 260 region and map-layer combinations. The palette follows the SCAI symposium. The current plan uses teal and the comparison uses navy. Labels and keyboard-operable ZIP and table controls provide another way to inspect the same results. Checked generated markup across 40 view states.</li>
+<li><b>Decision workflows and delivery.</b> Exercised the tutorial, region changes, ZIP pinning, empty shares, sorting, risk settings and exports through the bundled scripts. Reconciled national and Massachusetts ZIP, state and annual payments to within one cent. Checked mismatched ZIP lists and preserved leading zeros in CSV text.</li>
+</ol>
+<p><b>Verification limit.</b> The environment blocked a full browser preview of the local site. The checks used the model, a simulated document interface, generated HTML, font measurements and independent canvas rendering. Full browser layout, assistive technology, print pagination and file-download dialogs remain unverified.</p>
+</section>
+<footer>Design and review notes · December 2026 · Based on the two e-Energy 2027 project drafts, the supplied simplified dashboard and the bundled SunSight sample.</footer>
+</main></body></html>

@@ -1,28 +1,44 @@
-# Solar Incentive Policy Planner (Simplified Paper Edition)
+# Solar Incentive Planner
 
-A zero-server, interactive policy dashboard scoped strictly to the working paper draft **"Beyond Flat Credits: Behavior-Aware Dynamic Incentive Design for Residential Solar"** (e-Energy '27).
+Download **index.html** from Drive and open the downloaded file in a modern browser. The entire planner runs offline. Drive’s file preview does not run the dashboard.
 
-## Quick Start
+Choose **Quick start** to try the Massachusetts exercise, or change the planning region and budget in **Plan settings**. On a narrow screen, select **Edit** first. The opening national scenario uses $15.2 billion over 2027–2031, balanced priorities, five tiers, the financing response model and a uniform rebate fitted to the same target.
 
-- **Zero-Setup Standalone:** Open `index.html` directly in any modern browser (works 100% offline with all 10,497 U.S. ZIP codes, 41,988 income cohorts, and millisecond solvers bundled in one file).
-- **Developer Mode:** Edit modular files under `src/` and recompile `index.html` and `dev.html` via:
-  ```bash
-  python3 scripts/build_standalone.py
-  ```
+## Working files
 
-## Scope Aligned with the Paper Draft
+| File | Purpose |
+| --- | --- |
+| index.html | Complete offline dashboard, tutorial, methods and exports |
+| design-review.html | Design plan, decisions from both paper drafts and three review passes |
+| dev.html | Same planner with separate local scripts and styles |
+| src/template.html and src/styles.css | Page structure and responsive layout |
+| src/models | Household behavior, program accounting, allocation and annual adjustments |
+| src/ui | View logic, interactive map, utility ZIP summaries and exports |
+| data/national_solar_data.js | Unchanged SunSight input data from the simplified dashboard |
+| scripts | Build script and regression checks |
 
-- **Upfront Per-System Rebates Only:** Models direct upfront rebates on a standardized 7 kW ($17,500) residential PV system (deferring alternative delivery vehicles such as tax credits, per-kWh tariffs, and zero-down loans to future work).
-- **Single-Agency Planning (National or Single-State):** Supports a single fixed 5-year budget $B$ across either all 10,497 U.S. ZIP codes (\$3B–\$35B) or any individual state (e.g., MA \$420M, IL \$550M, WV \$95M), with automatic regional normalization (deferring intergovernmental federal–state cost-sharing formulas to future work).
-- **Four Empirically Calibrated, Orthogonal Household Behavior Models (`B1`–`B4`):**
-  - `B1` — Payback Rule (*Across areas*; relative payback pinned to $-0.93$ national elasticity)
-  - `B2` — Credit & Discounting (*Across income cohorts*; $17\%\to 11\%$ wealth discount spread + income credit gate)
-  - `B3` — Neighbor Visibility (*Along installed base*; local saturation factor normalized to $1.0$ at 2025 stock $u_{z,0}$)
-  - `B4` — Intertemporal Timing (*Across years*; waiting under 2.5%/yr PV cost decline + pull-forward before rebate cuts & Year-4 sunset)
-- **Pure MCKP Lagrangian Solver & $K$-Tier Compression:** Maximizes program-caused multi-objective value $V_{z,m} = \Delta E^{\text{add}}_{z,m} s_z$ over the four societal objectives (carbon, energy, income equity, racial equity) with no ad-hoc windfall penalty parameters, reports Proposition 1 dual gap certificates, and compresses schedules into $K \in \{1, 3, 5, 9\}$ tiers.
-- **Ex-Ante & Ex-Post Uncertainty Defenses:** Pairs the 4-model **Behavior-Robust** hedge ($\theta = 0.55$) with **Damped Closed-Loop Annual Re-Pricing** (Algorithm 2, $\pm 20\%$/yr ramp bound) updating tier multipliers $r_t$ yearly from observed uptake, plus Spatial Targeting Regret $\mathcal{R}(I, b_{\text{true}})$.
-- **Four Synchronized Workspaces:**
-  1. **Map & ZIP Receipt** (5 layers, color-coded interactive tier pinning, and auditable 7 kW local ZIP Policy Receipts).
-  2. **Trade-Offs & Equity** (4 normalized priority weights, *Who Gets Paid?* bars, interactive click-to-switch Pareto frontier, and 5-year trajectories).
-  3. **Behavior Stress Lab** (clickable `B1`–`B4` cards, paired Locked vs. Re-Priced Budget Protection Audit, selected-ZIP cohort S-curves, and stress matrix).
-  4. **State Ledger & Export** (sortable 51-jurisdiction table and one-click Policy Brief `.md`, State `.csv`, and ZIP Schedule `.csv` exports).
+## Interpret the results
+
+The 10,497 sampled ZIP codes cover about 76% of the U.S. population. Missing ZIP codes have no estimate. The model estimates five years of residential adoption and applies upfront rebates to 7 kW systems. It does not model a particular utility's service boundaries or actual tariff.
+
+The **Overview** uses fixed offers. **Budget risk** simulates changes after each year and shows the remaining balance. **State results** under a national plan reports the national allocation across states. Selecting a state as the planning region solves a separate problem. **ZIP explorer** can total either plan for a pasted list of ZIP codes without changing the schedule.
+
+Use **Export** for the policy brief, a print layout, or CSV files. The area tool also offers a CSV restricted to matched ZIP codes. Import ZIPs as text in spreadsheet software to keep leading zeros. A blank financial ratio means no payments or no additional systems. Monetary columns ending in `_usd` are dollars. Annual differences can be negative when the timing of installations shifts.
+
+## Rebuild and check
+
+From the folder containing this file, run the following commands to reproduce both HTML entry points and run the checks. Only Python 3 and Node.js 20 or newer are needed for development. The standalone planner needs neither.
+
+```sh
+python3 scripts/build_standalone.py
+node scripts/check_models.cjs
+node scripts/check_views.cjs
+```
+
+The second check exercises the bundled scripts against a small stand-in for document controls. It checks generated results and interactions, without rendering a browser. See the review page for verification scope.
+
+## Sources
+
+The design draws on both project drafts of *Beyond Flat Credits*, especially sections 3–6 and appendices A–B of *Targeting Residential Solar Rebates under a Fixed Budget*. Section 7 describes planned evaluation. No hypothesis in that section is presented as a measured result. All views use the revised paper’s timing and hedging rules. The four household response models remain available. With fixed offers, purchase timing matches simple payback. Hedging counts the three distinct fixed-offer responses once each. CSV exports identify the method as `v2`.
+
+The supplied SunSight dataset combines Project Sunroof, American Community Survey, EPA eGRID, retail electricity prices and Residential Energy Consumption Survey inputs. Generalized Census TIGER outlines provide geographic context. ZIP assignments and calculations use the underlying records.

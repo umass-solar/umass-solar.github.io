@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Compile modular simplified Solar Incentive Policy Planner sources into:
+Compile modular Solar Incentive Policy Planner sources into:
   1. `index.html`: Self-contained zero-server standalone bundle (opens offline).
   2. `dev.html`: Multi-file developer harness loading individual `src/` assets.
 """
@@ -15,7 +15,12 @@ JS_MODULES = [
     "src/models/objectives.js",
     "src/models/optimizer.js",
     "src/ui/mapCanvas.js",
+    "src/ui/area.js",
+    "src/ui/core.js",
     "src/ui/charts.js",
+    "src/ui/local.js",
+    "src/ui/guide.js",
+    "src/ui/export.js",
     "src/ui/app.js",
 ]
 

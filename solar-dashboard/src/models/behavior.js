@@ -1,7 +1,7 @@
 /**
  * src/models/behavior.js
  * -----------------------------------------------------------------------------
- * Four empirically calibrated, orthogonal household solar adoption models
+ * Four household solar adoption scenarios with shared calibration inputs
  * (B1-B4) for direct upfront per-system rebates across 10,497 U.S. ZIP codes x
  * 4 ACS income cohorts (41,988 cohorts), implementing Section 3 & Appendix A
  * of the latest e-Energy '27 working draft:
@@ -71,12 +71,10 @@
       axis: "Across years",
       label: "B4 · Intertemporal Timing",
       fullName: "Intertemporal Timing & Expectations (Across Years)",
-      driver: "Waiting under 2.5%/yr cost fall + pull-forward before cuts & sunset",
+      driver: "Expected rebate changes based on the latest adjustment",
       citation: "Bauner & Crago (2015); Hughes & Podolefsky (2015); Langer & Lemoine (2022); Souyris et al. (2026)",
-      summary:
-        "Layers a bounded timing shift over B1 driven by expected one-year-ahead net cost changes: 2.5%/yr PV cost decline, adaptive extrapolation of annual re-pricing steps, and Year-4 program sunset.",
-      policyNote:
-        "Anticipating sharp rebate cuts causes pull-forward surges unless annual re-pricing is damped and ramp-bounded."
+      summary: "Households use the most recent rebate change to anticipate next year’s offer. With fixed rebates this gives the same results as payback.",
+      policyNote: "An expected cut can bring installations forward. An expected increase can encourage households to wait."
     }
   };
 
@@ -91,7 +89,7 @@
   const C1 = 0.65, K1 = 2.15;
   const C2 = 0.78, K2 = 1.65, THETA2 = 0.85;
   const C3 = 0.65, K3 = 2.15, ETA_PEER = 8.0, U_CAP = 0.15;
-  const C4 = 1.0, DELTA_PV = 0.025, RHO_EXP = 0.60, PSI_TIM = 0.50, ALPHA_TIM = 4.5;
+  const C4 = 1.0, RHO_EXP = 0.60, PSI_TIM = 0.50, ALPHA_TIM = 4.5;
 
   function sigmoid(x) {
     if (x > 12) return 0.999994;
@@ -106,19 +104,20 @@
 
   const PV_FACTORS_B2 = IMPLICIT_DISCOUNT.map(pvAnnuityFactor);
 
-  let _cachedStateRefs = null;
+  // A ZIP receipt may request [stateA] then [stateB]. Cache the calibration
+  // by the underlying immutable state record, not by the list length.
+  const stateRefs = new WeakMap();
   function getStateRefs(states) {
-    if (_cachedStateRefs && _cachedStateRefs.length === states.length) {
-      return _cachedStateRefs;
-    }
-    _cachedStateRefs = states.map((st) => {
+    return states.map((st) => {
+      if (stateRefs.has(st)) return stateRefs.get(st);
       const beta = Math.max(0.0018, Math.min(0.026, st.propYr * 1.65));
       const refSav = Math.max(600, st.avgSunKwhKw * 7.0 * st.elecRate * 0.72);
       const refPayback = Math.max(6.5, Math.min(16.5, BASE_SYSTEM_COST_USD / refSav));
       const b2Base = Math.max(0.06, sigmoid(K2 * ((PV_FACTORS_B2[2] * refSav) / BASE_SYSTEM_COST_USD - THETA2)));
-      return { beta, refSav, refPayback, b2Base };
+      const ref = { beta, refSav, refPayback, b2Base };
+      stateRefs.set(st, ref);
+      return ref;
     });
-    return _cachedStateRefs;
   }
 
   /**
@@ -167,11 +166,10 @@
       } else {
         // B4: Intertemporal Timing & Expectations (eq:app_b4)
         const prevReb = prevRebateUsd >= 0 ? prevRebateUsd : reb;
-        const expNextReb =
-          yearIdx < 4
-            ? Math.max(0, Math.min(MAX_REBATE_USD, reb + RHO_EXP * (reb - prevReb)))
-            : 0.0; // Known Year-4 sunset (I_hat_{z,5} = 0)
-        const expNextNetCost = Math.max(COST_FLOOR_USD, BASE_SYSTEM_COST_USD * (1.0 - DELTA_PV) - expNextReb);
+        // Appendix A.4 uses a constant system price. When offers stay fixed,
+        // the expected net cost stays unchanged and B4 agrees with B1.
+        const expNextReb = Math.max(0, Math.min(MAX_REBATE_USD, reb + RHO_EXP * (reb - prevReb)));
+        const expNextNetCost = Math.max(COST_FLOOR_USD, BASE_SYSTEM_COST_USD - expNextReb);
         const deltaWait = (expNextNetCost - netCost) / BASE_SYSTEM_COST_USD;
         const timingMult = 1.0 + PSI_TIM * Math.tanh(ALPHA_TIM * deltaWait);
         hazard = C4 * hB1 * timingMult;
@@ -318,7 +316,7 @@
 
   /**
    * Stage 1 Response-Surface Cache Builder across all 10,497 ZIPs x M levels.
-   * Evaluates constant-level 5-year trajectories (with Year-4 sunset for B4).
+   * Evaluates constant-level five-year trajectories for the specified response model.
    */
   function evaluateCandidateGrid(data, levels, behId, buffers) {
     const zips = data.zips;
