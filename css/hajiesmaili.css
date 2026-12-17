@@ -1,0 +1,221 @@
+/* This page inherits SOLAR's Bootstrap typography, header and UMass footer. */
+.faculty-profile > .container { max-width: 1100px; }
+.faculty-profile .header { margin-bottom: 0; }
+.faculty-profile :is(a, summary):focus-visible { outline: 3px solid #26724d; outline-offset: 4px; }
+.faculty-profile .footer a:focus-visible { outline-color: white; }
+.mh {
+  --ink: #142f40;
+  --muted: #485e68;
+  --green: #17583e;
+  --portrait: 15rem;
+  --gap: clamp(2rem, 4vw, 3.25rem);
+  color: var(--ink);
+  padding: 2.5rem 0 2.8rem;
+  line-height: 1.55;
+}
+.mh :is(p, h1, h2, h3, li, div, span, section, ul) { margin: 0; color: inherit; }
+.mh a { color: var(--green); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.mh a:hover, .mh summary:hover { color: #103f29; text-decoration: underline; text-underline-offset: .2em; }
+.mh-intro {
+  display: grid;
+  grid-template-columns: var(--portrait) minmax(0, 1fr);
+  column-gap: var(--gap);
+  row-gap: .65rem;
+  align-items: center;
+}
+.mh-photo { width: 100%; height: auto; aspect-ratio: 1; background-color: #e3ebe6; border-radius: .4rem; display: block; }
+.mh h1 {
+  font-size: clamp(2.2rem, 4.25vw, 3.05rem);
+  font-weight: 620;
+  line-height: 1.09;
+  letter-spacing: -.019em;
+}
+.mh .mh-role { margin-top: .7rem; font-size: 1.2rem; font-weight: 550; line-height: 1.35; }
+.mh .mh-role span { white-space: nowrap; }
+.mh .mh-role .mh-break { margin: 0 .22em; color: #82978b; }
+.mh .mh-college { font-size: 1.03rem; color: var(--muted); margin-top: .22rem; }
+.mh .mh-lead { font-size: 1.145rem; line-height: 1.58; max-width: 42em; margin-top: 1.25rem; color: #283d48; }
+.mh-links {
+  grid-column: 2;
+  grid-row: 2;
+  z-index: 1;
+  align-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .2rem clamp(1rem, 2.4vw, 2rem);
+}
+.mh-links a, .mh-bios summary {
+  display: inline-flex;
+  gap: .45rem;
+  align-items: center;
+  min-height: 2.5rem;
+  font-size: 1rem;
+  font-weight: 520;
+}
+.mh-links svg { width: 1.16em; height: 1.16em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+/* Both native disclosures open below the contact line. */
+.mh .mh-bios {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  position: relative;
+  align-self: start;
+  padding-top: 2.5rem;
+}
+.mh-bios summary {
+  position: absolute;
+  top: 0;
+  width: calc(var(--portrait) / 2);
+  justify-content: center;
+  cursor: pointer;
+  list-style: none;
+  color: var(--green);
+  border-radius: .15rem;
+}
+.mh-bios summary::-webkit-details-marker { display: none; }
+.mh-bios summary::after {
+  content: "";
+  width: .47rem;
+  height: .47rem;
+  transform: rotate(45deg) translate(-1px, -1px);
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+}
+.mh-bios [open] summary::after { transform: rotate(225deg) translate(-1px,-1px); }
+.mh-bios [open] summary { background: #e1efe6; }
+.mh-bios details:first-child summary { left: 0; }
+.mh-bios details:last-child summary { left: calc(var(--portrait) / 2); }
+.mh .mh-bio-copy {
+  background: #f5f8f5;
+  padding: 1.6rem max(1.5rem, (100% - 46rem) / 2);
+  margin: .8rem 0 0;
+  font-size: 1.04rem;
+  line-height: 1.65;
+  border-radius: .4rem;
+}
+.mh-bio-copy p + p { margin-top: .8rem; }
+.mh .mh-columns {
+  margin-top: 2.15rem;
+  display: grid;
+  grid-template-columns: 1.58fr 1fr;
+  gap: clamp(2rem, 5.2vw, 4.4rem);
+}
+.mh .mh-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  padding-bottom: .72rem;
+  border-bottom: 1px solid #b6ccbe;
+  margin-bottom: 1.15rem;
+}
+.mh h2 { font-size: 1.55rem; line-height: 1.2; font-weight: 600; letter-spacing: -.012em; }
+.mh-heading a { font-size: .94rem; }
+.mh-work article { display: grid; grid-template-columns: 5.4rem 1fr; gap: 1.25rem; }
+.mh-work article + article { margin-top: 1.55rem; }
+.mh-figure { width: 100%; height: auto; margin-top: .35rem; fill: none; }
+.mh-grid { stroke: #dfe9e1; stroke-width: 1; }
+.mh-shade { fill: #e1eee6; }
+.mh-stroke, .mh-prediction { stroke: #216542; stroke-width: 2.4; stroke-linecap: round; }
+.mh-prediction { stroke: #b0871d; stroke-dasharray: 4 5; stroke-width: 2; }
+.mh-dot { fill: #f7df72; stroke: #17533b; stroke-width: 1.6; }
+.mh h3 { font-size: 1.15rem; line-height: 1.35; font-weight: 620; letter-spacing: -.012em; }
+.mh-work article p { margin: .24rem 0 .25rem; color: #344c57; line-height: 1.52; }
+.mh-paper { display: inline-flex; align-items: baseline; gap: .55rem; font-size: .935rem; font-weight: 550; }
+.mh .mh-paper span { color: var(--muted); font-size: .9rem; font-weight: 420; }
+.mh ul { list-style: none; padding: 0; }
+.mh aside section + section { margin-top: 2rem; }
+.mh .mh-awards li {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  align-items: baseline;
+  gap: .75rem;
+  line-height: 1.4;
+}
+.mh-awards li + li { margin-top: .85rem; }
+.mh-awards time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .92rem; }
+.mh .mh-service li { line-height: 1.35; font-weight: 550; }
+.mh .mh-service li + li { margin-top: .88rem; }
+.mh .mh-service span { display: block; margin-top: .12rem; color: var(--muted); font-size: .94rem; font-weight: 400; }
+.mh p, .mh li { text-wrap: pretty; }
+.mh h3 { text-wrap: balance; }
+
+@media (max-width: 991px) {
+  .faculty-profile > .container { max-width: 900px; padding-inline: 1.6rem; }
+  .mh { --portrait: 12.25rem; --gap: 1.75rem; padding-top: 2rem; }
+  .mh .mh-lead { font-size: 1.05rem; margin-top: .8rem; }
+  .mh .mh-role { font-size: 1.09rem; }
+  .mh .mh-college { font-size: .96rem; }
+  .mh .mh-columns { grid-template-columns: 1.4fr 1fr; gap: 2rem; }
+  .mh-work article { grid-template-columns: 4rem 1fr; gap: .85rem; }
+  .mh-links { column-gap: 1.3rem; }
+  .mh-awards li { text-wrap: balance; }
+  .mh-links a, .mh-bios summary { font-size: .95rem; }
+  .mh h2 { font-size: 1.38rem; }
+}
+@media (max-width: 920px) {
+  .mh .mh-bios { grid-row: 3; }
+  .mh-links { grid-column: 1 / -1; justify-content: center; gap: .2rem 1.5rem; }
+  .mh-bios summary { width: 49%; background: #f4f8f5; }
+  .mh-bios details:last-child summary { left: 51%; }
+}
+@media (max-width: 767px) {
+  .faculty-profile > .container { max-width: 620px; padding-inline: 1.25rem; }
+  .mh { --portrait: 8rem; --gap: 1.1rem; padding: 1.5rem 0 2.25rem; }
+  .mh-intro { row-gap: .85rem; }
+  .mh-intro-text { display: contents; }
+  .mh-photo { grid-row: 1 / span 2; }
+  .mh h1 { font-size: clamp(1.65rem, 6vw, 2.2rem); align-self: end; }
+  .mh .mh-role { align-self: start; font-size: 1rem; margin-top: -.35rem; }
+  .mh .mh-role .mh-break { display: none; }
+  .mh .mh-role span:last-child { display: block; }
+  .mh .mh-college { grid-column: 1 / -1; margin: 0; font-size: .93rem; line-height: 1.38; }
+  .mh .mh-lead { grid-column: 1 / -1; margin: 0; }
+  .mh-links { grid-row: 5; gap: 0 1.1rem; justify-content: flex-start; }
+  .mh .mh-bios { grid-row: 6; }
+  .mh .mh-bio-copy { padding: 1rem; font-size: 1rem; }
+  .mh .mh-columns { grid-template-columns: 1fr; gap: 2rem; margin-top: 1.65rem; }
+  .mh-work article { grid-template-columns: 4.5rem 1fr; gap: 1rem; }
+}
+@media (max-width: 590px) {
+  .mh { --portrait: clamp(5.5rem, 25vw, 7rem); }
+  .mh-links a:first-child { flex-basis: 100%; }
+  .mh .mh-role span { display: block; }
+  .mh .mh-college { text-wrap: balance; }
+  .mh-awards a { text-wrap: balance; }
+  .mh-links { column-gap: clamp(.7rem, 4.5vw, 1.5rem); }
+  .mh-work article { display: block; }
+  .mh .mh-work article p { margin: .5rem 0 .25rem; font-size: .98rem; }
+  .mh-work article h3 { display: flex; align-items: center; min-height: 2.8rem; }
+  .mh-figure { width: 3.8rem; margin: 0 .8rem 0 0; float: left; }
+  .mh-work article + article { margin-top: 1.4rem; }
+  .mh h3 { font-size: 1.075rem; }
+  .mh-heading a { font-size: .88rem; }
+}
+@media (max-width: 360px) {
+  .faculty-profile > .container { padding-inline: 1rem; }
+  .mh { --gap: .7rem; --portrait: 4.9rem; }
+  .mh h1 { font-size: 1.42rem; }
+  .mh .mh-role { font-size: .94rem; }
+  .mh-links { column-gap: .9rem; }
+  .mh .mh-links a { font-size: .9rem; }
+  .mh-figure { width: 3.2rem; margin-right: .65rem; }
+}
+
+@media (min-width: 600px) and (max-width: 920px) {
+  .faculty-profile #umass--global--footer .container #umass--global--footer-wordmark { flex-basis: 7rem; }
+}
+@media (max-width: 767px) {
+  .faculty-profile .header .nav { display: grid; grid-template-columns: repeat(3, auto); }
+  .faculty-profile .header .nav-link { padding: .48rem clamp(.45rem, 3.4vw, 1.25rem); }
+}
+
+@media print {
+  .faculty-profile .header, .faculty-profile .footer, .mh-bios summary { display: none; }
+  .faculty-profile { height: auto; padding-top: 0; }
+  .mh, .mh .mh-bios { padding: 0; }
+  .mh-photo { max-width: 100%; }
+  .mh .mh-bios:not(:has([open])) { display: none; }
+  .mh article, .mh aside section { break-inside: avoid; }
+}

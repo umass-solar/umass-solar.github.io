@@ -10,12 +10,12 @@ mo:
   image: /img/people/mohammad.jpg
   role: faculty
   bio: Associate Professor
-  webpage: https://groups.cs.umass.edu/hajiesmaili/
+  webpage: /hajiesmaili.html
   
 mo2:
   display_name: Mohammad Hajiesmaili
   image: /img/people/mohammad.jpg
-  webpage: https://groups.cs.umass.edu/hajiesmaili/
+  webpage: /hajiesmaili.html
 
 
 lingdong:
