@@ -51,7 +51,7 @@ navigation:
   - title: News
     link: /blog.html
   - title: Seminar
-    link: /ai-era
+    link: /seminar/
   # - title: Code
   #   link: /code.html
   # - title: Seminar        # Add your new page

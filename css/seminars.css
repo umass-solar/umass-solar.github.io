@@ -1,0 +1,154 @@
+/* SOLAR seminar archive and course pages. */
+.seminars-page > .container { max-width: 960px; }
+.seminars-page .header { margin-bottom: 0; }
+.seminars-page .header .nav-link.active,
+.seminars-page .header a[href$="/seminar/"] { color: #fff; background-color: #207045; }
+.seminars-page a:focus-visible { outline: 3px solid #297357; outline-offset: 4px; }
+.seminars-page .footer a:focus-visible { outline-color: white; }
+.seminars-page .footer font[color="#999"] { color: #f7dcdc; }
+.solar-seminars {
+  --ink: #202d29;
+  --body: #34433f;
+  --muted: #53655e;
+  --green: #175b40;
+  --rule: #d8e2dd;
+  --global-text-color: var(--ink);
+  color: var(--ink);
+  margin-bottom: 2.6rem;
+}
+.solar-seminars a { color: var(--green); text-underline-offset: .19em; }
+.solar-seminars h1 {
+  font-size: clamp(1.85rem, 4vw, 2.25rem);
+  font-weight: 630;
+  letter-spacing: -.025em;
+  margin: 0 0 .42rem;
+  text-wrap: balance;
+}
+.solar-seminars h2 {
+  font-size: 1.5rem;
+  font-weight: 620;
+  letter-spacing: -.015em;
+  margin: 0 0 .4rem;
+}
+.solar-seminars p { margin: 0; line-height: 1.55; color: var(--body); }
+.solar-seminars ol { padding: 0; list-style: none; margin: 0; }
+.solar-seminars .event-date { color: var(--green); font-size: .9rem; line-height: 1.4; font-weight: 610; margin-bottom: .25rem; }
+.solar-seminars .archive-heading { padding: 1.85rem 0 1.35rem; border-bottom: 1px solid var(--rule); }
+.solar-seminars .archive-heading p { text-wrap: pretty; font-size: 1.055rem; color: var(--muted); }
+.event-list li + li { border-top: 1px solid var(--rule); }
+.event-list .seminar-entry {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 28.5% minmax(0, 1fr);
+  gap: clamp(1.25rem, 2.6vw, 2rem);
+  padding: 1.5rem 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+.event-list .seminar-entry p { text-wrap: pretty; }
+.event-list .seminar-entry img { width: 100%; height: auto; border-radius: 6px; }
+.event-list .event-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  font-size: .955rem;
+  font-weight: 610;
+  color: var(--green);
+  margin-top: .65rem;
+}
+.event-list .event-link span, .all-seminars span {
+  font-size: 1.34em;
+  font-weight: 400;
+  line-height: 1;
+  color: inherit;
+}
+.event-list .seminar-entry:is(:hover, :focus-visible) .event-link { text-decoration: underline; }
+.event-list .seminar-entry:is(:hover, :focus-visible) h2 { color: var(--green); }
+.event-list li:last-child .seminar-entry { padding-bottom: 0; }
+/* Course overview */
+.solar-seminars .all-seminars {
+  display: inline-flex;
+  gap: .38rem;
+  align-items: center;
+  font-size: .94rem;
+  font-weight: 510;
+  margin: 1.35rem 0 1.55rem;
+}
+.course-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+.course-heading .code-number { border-left: 1px solid #9db1a6; padding-left: .65rem; margin-left: .45rem; color: var(--muted); }
+.course-heading p a { text-decoration: underline; text-decoration-color: #83a496; }
+.solar-seminars .syllabus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  padding: .66rem 1rem;
+  color: #fff;
+  background-color: var(--green);
+  font-weight: 570;
+  border-radius: 5px;
+}
+.solar-seminars .syllabus:is(:hover,:focus-visible) { background: #103f2c; text-decoration: underline; }
+.solar-seminars .course-intro p { font-size: 1.04rem; line-height: 1.6; max-width: 88ch; }
+.course-intro p + p { margin-top: .7rem; }
+.solar-seminars .schedule-heading { margin: 1.8rem 0 .95rem; }
+.schedule-labels, .speaker-schedule li {
+  display: grid;
+  grid-template-columns: 5rem minmax(13rem, 26%) 1fr;
+  align-items: center;
+  column-gap: 1rem;
+  padding: .85rem 1rem;
+  border-bottom: 1px solid var(--rule);
+}
+.solar-seminars .schedule-labels {
+  background-color: #edf5f0;
+  border-top: 1px solid #8bad99;
+  font-weight: 615;
+  font-size: .9rem;
+  padding-block: .54rem;
+}
+.schedule-labels span, .speaker-schedule time { color: var(--green); }
+.speaker-schedule time { font-weight: 550; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.speaker-schedule strong { font-weight: 625; }
+.speaker-schedule .speaker-name span { display: block; font-size: .91rem; color: var(--muted); }
+.speaker-schedule .talk-topic { color: var(--body); line-height: 1.45; }
+@media (max-width: 850px) {
+  .seminars-page .header .nav-link { padding-inline: .69rem; }
+}
+@media (max-width: 767px) {
+  .seminars-page .header { row-gap: .6rem; }
+  .seminars-page .header .nav-link { padding: .48rem .69rem; }
+  .solar-seminars .archive-heading { padding: 1.4rem 0 1.15rem; }
+  .event-list .seminar-entry { grid-template-columns: 1fr; gap: 1rem; padding-block: 1.45rem; }
+  .seminars-page > .container { max-width: 560px; }
+  .solar-seminars h2 { font-size: 1.37rem; }
+  .solar-seminars .all-seminars { margin: 1rem 0 1.35rem; }
+  .course-heading { align-items: start; flex-direction: column; }
+  .solar-seminars .course-intro p { font-size: 1rem; }
+  .solar-seminars .schedule-labels { display: none; }
+  .speaker-schedule { border-top: 1px solid #8bad99; }
+  .speaker-schedule li { grid-template-columns: 3.9rem minmax(0, 1fr); align-items: start; gap: .25rem .6rem; padding: 1rem 0; }
+  .speaker-schedule time { font-size: .9rem; padding-top: .1rem; }
+  .speaker-schedule .talk-topic { grid-column: 2; }
+}
+@media (max-width: 530px) {
+  .seminars-page .header .nav { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .seminars-page .header .nav-link { padding: .5rem .12rem; font-size: .94rem; }
+  .seminars-page > .container { padding-inline: 1.2rem; }
+}
+@media (max-width: 359px) {
+  .seminars-page > .container { padding-inline: .87rem; }
+  .seminars-page .header .nav-link { font-size: .87rem; }
+}
+@media print {
+  .seminar-entry, .speaker-schedule li { break-inside: avoid; }
+  .solar-seminars .syllabus { color: #175b40; background: none; }
+  .solar-seminars .all-seminars { display: none; }
+}
